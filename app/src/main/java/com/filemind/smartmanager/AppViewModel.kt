@@ -53,6 +53,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Photo thumbnail size (dp) shared by every photo view: changes live while the slider moves, saved when the finger lifts. */
     val thumbDp = MutableStateFlow(96)
     val photoGrid = MutableStateFlow(false)
+    /** Whether the user allowed "all files access" (Android 11+). Declared before the init blocks that read it. */
+    val allFilesAccess = MutableStateFlow(false)
     fun setThumbDpLive(v: Int) { thumbDp.value = v.coerceIn(56, 2000) }
     fun setPhotoGrid(v: Boolean) { photoGrid.value = v; viewModelScope.launch { settings.setPhotoGrid(v) } }
     fun saveThumbDp() = viewModelScope.launch { settings.setPhotoThumbDp(thumbDp.value) }
@@ -479,7 +481,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ---- "All files access" (optional, Android 11+): lets the system show documents / APK / archives that it hides from normal apps ----
-    val allFilesAccess = MutableStateFlow(false)
     /** Folders that hold no file anywhere (only known after a real directory walk, i.e. with all files access). */
     val emptyDirs = MutableStateFlow<Set<String>>(emptySet())
     private fun hasAllFiles(): Boolean = android.os.Build.VERSION.SDK_INT >= 30 && android.os.Environment.isExternalStorageManager()
