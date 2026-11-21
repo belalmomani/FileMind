@@ -2,7 +2,7 @@
 
 مدير ملفات أندرويد ذكي (Kotlin + Jetpack Compose + Material 3 + Room + DataStore + WorkManager). واجهة عربية. **المبدأ: لا يُحذف أو يُستبدل شيء دون تأكيدك، ولا تُخترع بيانات غير معروفة.**
 
-الحزمة: `com.filemind.smartmanager` · minSdk 26 · compileSdk/targetSdk 35
+الحزمة: `com.filemind.smartmanager` · minSdk 26 · compileSdk/targetSdk 36
 
 ## الميزات
 - **الاستعراض والإدارة:** متصفح هرمي كامل (قائمة/شبكة/تفاصيل، مفضلة، مجلد جديد، إعادة تسمية، حذف، معلومات، نسخ/نقل ملفات ومجلدات مع حماية من النقل داخل النفس).

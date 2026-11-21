@@ -87,7 +87,7 @@ data class FileFilter(
         maxSize?.let { add(e.size <= it) }
         modifiedBeforeMs?.let { add(d != null && d < it) }   // unknown date never matches
         modifiedAfterMs?.let { add(d != null && d > it) }
-        year?.let { y -> add(d != null && Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply { timeInMillis = d }.get(Calendar.YEAR) == y) }
+        year?.let { y -> add(d != null && Calendar.getInstance(TimeZone.getDefault()).apply { timeInMillis = d }.get(Calendar.YEAR) == y) }
         if (folderContains.isNotBlank()) add(e.parent.contains(folderContains.trim(), ignoreCase = true))
         if (onlyNoExtension) add(e.extension == null)
     }

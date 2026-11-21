@@ -10,13 +10,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import com.filemind.smartmanager.ads.AdsManager
-import com.filemind.smartmanager.ads.BottomAdBar
 import com.filemind.smartmanager.core.Category
 import com.filemind.smartmanager.core.FileFilter
 import com.filemind.smartmanager.data.ThemeMode
@@ -35,6 +35,7 @@ sealed interface Screen {
     data object Similar : Screen
     data object Compare : Screen
     data object Browser : Screen
+    data object Explorer : Screen
     data object Trash : Screen
     data object Wall : Screen
     data object TimeMachine : Screen
@@ -55,6 +56,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         LocalCrashLog.install(this)
         AdsManager.init(this)
+        AdsManager.appStartMs = System.currentTimeMillis()
         setContent {
             val mode by vm.settings.themeMode.collectAsState(initial = ThemeMode.SYSTEM)
             val conflict by vm.conflict.collectAsState()
@@ -64,11 +66,17 @@ class MainActivity : ComponentActivity() {
             fun push(s: Screen) { stack.add(s) }
             fun pop() { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
             BackHandler(stack.size > 1) { pop() }
+            var lastStackSize by remember { mutableStateOf(1) }
+            LaunchedEffect(stack.size) {
+                // Natural pause: the user just finished with a screen and is back at the home screen.
+                if (stack.size == 1 && lastStackSize > 1) vm.maybeShowAd(this@MainActivity)
+                lastStackSize = stack.size
+            }
 
             androidx.compose.runtime.CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                 FileMindTheme(mode) {
                     Surface(Modifier.fillMaxSize()) {
-                        Column(Modifier.fillMaxSize()) {
+                        Column(Modifier.fillMaxSize().statusBarsPadding()) {
                         Box(Modifier.weight(1f)) {
                         when (val s = stack.last()) {
                             Screen.Home -> HomeScreen(vm,
@@ -81,7 +89,7 @@ class MainActivity : ComponentActivity() {
                                 },
                                 openQuery = { text, f -> push(Screen.Files("ASK_$text", "نتيجة: $text", null, f)) },
                                 openFolders = { push(Screen.Folders) }, openTrash = { push(Screen.Trash) }, openOps = { push(Screen.Ops) }, openSettings = { push(Screen.Settings) },
-                                openStorage = { push(Screen.Storage) }, openOrganizer = { push(Screen.Organizer) }, openDuplicates = { push(Screen.Duplicates) }, openArchives = { push(Screen.Archives) }, openTimeline = { push(Screen.Timeline) }, openCompare = { push(Screen.Compare) }, openBrowser = { push(Screen.Browser) })
+                                openStorage = { push(Screen.Storage) }, openOrganizer = { push(Screen.Organizer) }, openDuplicates = { push(Screen.Duplicates) }, openArchives = { push(Screen.Archives) }, openTimeline = { push(Screen.Timeline) }, openCompare = { push(Screen.Compare) }, openBrowser = { push(Screen.Browser) }, openExplorer = { push(Screen.Explorer) })
                             Screen.Folders -> FoldersScreen(vm, onOpen = { p -> push(Screen.Files("FOLDER_$p", p, null, FileFilter(folderContains = p), p)) }, onBack = ::pop)
                             Screen.Ops -> OperationsScreen(vm, ::pop)
                             Screen.Settings -> SettingsScreen(vm, mode, ::pop)
@@ -91,6 +99,7 @@ class MainActivity : ComponentActivity() {
                             Screen.Similar -> SimilarImagesScreen(vm, ::pop)
                             Screen.Compare -> CompareScreen(vm, ::pop)
                             Screen.Browser -> BrowserScreen(vm, ::pop)
+                            Screen.Explorer -> ExplorerScreen(vm, ::pop)
                             Screen.Trash -> TrashScreen(vm, ::pop)
                             Screen.Wall -> PhotoWallScreen(vm, ::pop)
                             Screen.TimeMachine -> PhotoTimeMachineScreen(vm, ::pop)
@@ -102,7 +111,6 @@ class MainActivity : ComponentActivity() {
                                 base = s.custom ?: s.category?.test ?: { _, _ -> true }, initial = s.filter, onBack = ::pop, openWall = { push(Screen.Wall) }, openTime = { push(Screen.TimeMachine) }, openColors = { push(Screen.Colors) }, openMap = { push(Screen.PhotoMap) })
                         }
                         }
-                        BottomAdBar(hidden = opRunning != null)
                         }
                     }
                     conflict?.let { c -> ConflictDialog(c) { d, all -> vm.answerConflict(d, all) } }

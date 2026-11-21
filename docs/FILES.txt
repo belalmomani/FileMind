@@ -24,6 +24,10 @@ app/src/main/java/com/filemind/smartmanager/core/GeoMap.kt
 app/src/main/java/com/filemind/smartmanager/core/MergePlan.kt
 app/src/main/java/com/filemind/smartmanager/core/OpenPolicy.kt
 app/src/main/java/com/filemind/smartmanager/core/OrganizeRuleJson.kt
+app/src/main/java/com/filemind/smartmanager/core/AdSchedule.kt
+app/src/main/java/com/filemind/smartmanager/core/SmartSuggestions.kt
+app/src/main/java/com/filemind/smartmanager/core/FileTreeOps.kt
+app/src/main/java/com/filemind/smartmanager/core/FileTrash.kt
 app/src/main/java/com/filemind/smartmanager/core/Organizer.kt
 app/src/main/java/com/filemind/smartmanager/core/PerceptualHash.kt
 app/src/main/java/com/filemind/smartmanager/core/PhotoTimeline.kt
@@ -51,12 +55,15 @@ app/src/main/java/com/filemind/smartmanager/data/Settings.kt
 app/src/main/java/com/filemind/smartmanager/data/TrashStore.kt
 app/src/main/java/com/filemind/smartmanager/data/UsageStore.kt
 app/src/main/java/com/filemind/smartmanager/data/db/Db.kt
+app/src/main/java/com/filemind/smartmanager/data/db/Migrations.kt
 app/src/main/java/com/filemind/smartmanager/ui/ConflictDialog.kt
 app/src/main/java/com/filemind/smartmanager/ui/FileListScreen.kt
 app/src/main/java/com/filemind/smartmanager/ui/FolderIcon.kt
 app/src/main/java/com/filemind/smartmanager/ui/Format.kt
 app/src/main/java/com/filemind/smartmanager/ui/OpenHost.kt
 app/src/main/java/com/filemind/smartmanager/ui/Screens.kt
+app/src/main/java/com/filemind/smartmanager/ui/ExplorerScreen.kt
+app/src/main/java/com/filemind/smartmanager/ui/LicensesText.kt
 app/src/main/java/com/filemind/smartmanager/ui/Screens10.kt
 app/src/main/java/com/filemind/smartmanager/ui/Screens11.kt
 app/src/main/java/com/filemind/smartmanager/ui/Screens12.kt
@@ -97,6 +104,10 @@ app/src/test/java/com/filemind/smartmanager/core/LogicTest.kt
 app/src/test/java/com/filemind/smartmanager/core/MergePlanTest.kt
 app/src/test/java/com/filemind/smartmanager/core/OpenPolicyTest.kt
 app/src/test/java/com/filemind/smartmanager/core/OrganizerNamingTest.kt
+app/src/test/java/com/filemind/smartmanager/core/LocalTimeZoneTest.kt
+app/src/test/java/com/filemind/smartmanager/core/FileTreeOpsAndTrashTest.kt
+app/src/test/java/com/filemind/smartmanager/core/AdScheduleTest.kt
+app/src/test/java/com/filemind/smartmanager/core/SmartSuggestionsTest.kt
 app/src/test/java/com/filemind/smartmanager/core/PerceptualHashTest.kt
 app/src/test/java/com/filemind/smartmanager/core/PhotoTimelineTest.kt
 app/src/test/java/com/filemind/smartmanager/core/SortOrderTest.kt

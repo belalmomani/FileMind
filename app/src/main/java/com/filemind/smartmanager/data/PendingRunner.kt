@@ -14,7 +14,7 @@ object PendingRunner {
 
     private suspend fun record(db: AppDatabase, opId: Long, label: String, r: OpResult) {
         if (r.status == TransferStatus.CANCELLED) return
-        db.pending().markDone(opId, r.entry.path)
+        if (r.status != TransferStatus.FAILED) db.pending().markDone(opId, r.entry.path)   // failed items stay pending so they can be retried
         db.logs().insert(OperationLog(type = label, timeMs = System.currentTimeMillis(), oldName = r.entry.name, newName = r.entry.name,
             oldPath = r.entry.path, newPath = r.newPath, size = r.entry.size, status = r.status.name, reason = r.reason))
     }

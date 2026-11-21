@@ -8,7 +8,7 @@ data class TimelineResult(val months: List<MonthGroup>, val unknown: List<FileEn
 
 /** Builds only years/months that really exist in the data; files with no usable date go to [TimelineResult.unknown]. */
 object Timeline {
-    private fun cal(ms: Long) = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply { timeInMillis = ms }
+    private fun cal(ms: Long) = Calendar.getInstance(TimeZone.getDefault()).apply { timeInMillis = ms }
 
     fun build(entries: List<FileEntry>, source: DateSource): TimelineResult {
         val unknown = ArrayList<FileEntry>()
@@ -27,8 +27,8 @@ object Timeline {
 
     /** [from, to) in UTC millis. */
     fun monthRange(year: Int, month: Int): Pair<Long, Long> {
-        val from = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply { clear(); set(year, month - 1, 1) }.timeInMillis
-        val to = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply { clear(); set(year, month - 1, 1); add(Calendar.MONTH, 1) }.timeInMillis
+        val from = Calendar.getInstance(TimeZone.getDefault()).apply { clear(); set(year, month - 1, 1) }.timeInMillis
+        val to = Calendar.getInstance(TimeZone.getDefault()).apply { clear(); set(year, month - 1, 1); add(Calendar.MONTH, 1) }.timeInMillis
         return from to to
     }
 }

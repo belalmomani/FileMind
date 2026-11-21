@@ -31,10 +31,10 @@ fun ConflictDialog(c: UiConflict, onAnswer: (ConflictDecision, Boolean) -> Unit)
                 // TODO: side-by-side content comparison view (images/text).
             }
         },
-        confirmButton = { TextButton({ onAnswer(ConflictDecision.REPLACE, all) }) { Text("استبدال القديم") } },
+        confirmButton = { TextButton({ onAnswer(ConflictDecision.KEEP_EXISTING, all) }) { Text("احتفاظ بالقديم") } },
         dismissButton = {
             Row {
-                TextButton({ onAnswer(ConflictDecision.KEEP_EXISTING, all) }) { Text("احتفاظ بالقديم") }
+                TextButton({ onAnswer(ConflictDecision.REPLACE, if (c.relation == ConflictRelation.IDENTICAL_CONTENT) false else all) }) { Text("استبدال القديم") }
                 TextButton({ onAnswer(ConflictDecision.CANCEL, false) }) { Text("إلغاء") }
             }
         },

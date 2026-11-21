@@ -52,7 +52,7 @@ object Organizer {
         DateSource.MODIFIED -> e.modifiedMs
         DateSource.EXIF -> e.exifDateMs
         DateSource.NAME -> yearInName.find(e.baseName)?.value?.toInt()?.let { y ->
-            Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply { clear(); set(y, 0, 1) }.timeInMillis
+            Calendar.getInstance(TimeZone.getDefault()).apply { clear(); set(y, 0, 1) }.timeInMillis
         }
     }
 
@@ -64,11 +64,11 @@ object Organizer {
         GroupBy.EXTENSION -> e.extension ?: "بدون_امتداد"
         GroupBy.TYPE -> e.type.folderWord()
         GroupBy.YEAR, GroupBy.YEAR_MONTH -> dateOf(e, rule.dateSource)?.let {
-            val c = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply { timeInMillis = it }
+            val c = Calendar.getInstance(TimeZone.getDefault()).apply { timeInMillis = it }
             val year = c.get(Calendar.YEAR)
             // As the main grouping the folder names WHAT it holds before the date: "صور 2025", "فيديو 2025". Under another grouping the plain year is enough.
             val head = if (g == rule.primary) "${e.type.folderWord()} $year" else "$year"
-            if (g == GroupBy.YEAR) head else "$head/${rule.monthStyle.names[c.get(Calendar.MONTH)]}"
+            if (g == GroupBy.YEAR || rule.dateSource == DateSource.NAME) head else "$head/${rule.monthStyle.names[c.get(Calendar.MONTH)]}"
         }
     }
 

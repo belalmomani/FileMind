@@ -37,6 +37,7 @@ class SettingsRepository(private val ctx: Context) {
     private val listSortKey = androidx.datastore.preferences.core.stringPreferencesKey("list_sort")
     private val browserSortKey = androidx.datastore.preferences.core.stringPreferencesKey("browser_sort")
     private val iconSizeKey = intPreferencesKey("icon_size_dp")
+    private val adStateKey = androidx.datastore.preferences.core.stringPreferencesKey("ad_state")
     private val gridColsKey = intPreferencesKey("grid_columns")
 
     val themeMode = ctx.store.data.map { p -> p[themeKey]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: ThemeMode.SYSTEM }
@@ -87,6 +88,8 @@ class SettingsRepository(private val ctx: Context) {
     suspend fun setPhotoMapEnabled(v: Boolean) { ctx.store.edit { it[photoMapKey] = v } }
     suspend fun setShowThumbs(v: Boolean) { ctx.store.edit { it[showThumbsKey] = v } }
     suspend fun setTrashDays(d: Int) { ctx.store.edit { it[trashDaysKey] = d } }
+    val adState = ctx.store.data.map { it[adStateKey] ?: "" }
+    suspend fun setAdState(v: String) { ctx.store.edit { it[adStateKey] = v } }
     suspend fun setCrashReports(v: Boolean) { ctx.store.edit { it[crashKey] = v } }
     // TODO: per-section view mode, review period (6 months default), log retention days.
 }

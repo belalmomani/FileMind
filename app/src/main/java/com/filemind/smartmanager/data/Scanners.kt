@@ -53,10 +53,10 @@ class MediaScanner(private val cr: ContentResolver) {
                     val modS = c.getLong(3)
                     val taken = if (c.isNull(4)) 0L else c.getLong(4)
                     out += FileEntry(ContentUris.withAppendedId(base, c.getLong(0)).toString(), name, size,
-                        if (modS > 0) modS * 1000 else null, exifDateMs = taken.takeIf { it > 0 }, parent = c.getString(5).orEmpty())
+                        if (modS > 0) modS * 1000 else null, exifDateMs = taken.takeIf { it > 0 }, parent = c.getString(5).orEmpty().let { if (Build.VERSION.SDK_INT < 29) it.substringBeforeLast('/', "") else it })
                 }
             }
             ScanResult(out, emptyList())
-        } catch (e: SecurityException) { ScanResult(emptyList(), listOf("MediaStore")) }
+        } catch (e: Exception) { ScanResult(emptyList(), listOf("MediaStore")) }
     }
 }

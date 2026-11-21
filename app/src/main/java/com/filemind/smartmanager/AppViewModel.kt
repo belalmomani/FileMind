@@ -6,11 +6,13 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.filemind.smartmanager.ads.AdsManager
+import com.filemind.smartmanager.core.AdSchedule
 import com.filemind.smartmanager.core.*
 import com.filemind.smartmanager.data.*
 import com.filemind.smartmanager.data.db.*
@@ -164,7 +166,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             withContext(Dispatchers.IO) {
                 PendingRunner.run(getApplication(), db, opId, backup, ::ask, { stopRequested }) { d, t -> opProgress.value = "$d/$t" }
             }
-        } finally { BackgroundOps.uiRunning = false }
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e
+        } catch (e: Exception) { message.value = "توقفت العملية بخطأ: ${e.message}"; IntArray(3)
+        } finally { BackgroundOps.uiRunning = false; AdsManager.fileOperationInProgress = false; opProgress.value = null }
         val remaining = db.pending().remaining(opId).size
         if (remaining == 0) { db.pending().deleteItems(opId); db.pending().deleteOp(opId) }
         AdsManager.fileOperationInProgress = false; opProgress.value = null
@@ -230,13 +234,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         stopRequested = false; AdsManager.fileOperationInProgress = true; BackgroundOps.uiRunning = true
         opProgress.value = "0/$total"; message.value = null
         var target: Uri? = null
-        val result = withContext(Dispatchers.IO) {
+        val result = try { withContext(Dispatchers.IO) {
             target = SafOps.createFile(cr, destTree, destRoot, finalName)
             val t = target ?: return@withContext ZipMaker.Outcome(0, "تعذر إنشاء ملف الأرشيف في الوجهة (تحقق من صلاحية الكتابة)", false)
             val os = (try { cr.openOutputStream(t, "w") } catch (e: Exception) { null })
                 ?: return@withContext ZipMaker.Outcome(0, "تعذر فتح الوجهة للكتابة", false)
             os.buffered().use { ZipMaker.write(entries, it, { stopRequested }) { d, n -> opProgress.value = "$d/$n" } }
-        }
+        } } catch (e: kotlinx.coroutines.CancellationException) { throw e
+        } catch (e: Exception) { ZipMaker.Outcome(0, "فشل: ${e.message}", false) }
         var ok = result.error == null && !result.stopped
         var reason: String? = result.error ?: if (result.stopped) "أُوقف بطلبك" else null
         if (ok) {
@@ -357,7 +362,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Turns the photo map off AND deletes every stored location. */
     fun disablePhotoMap() = viewModelScope.launch {
-        geoJob?.cancel()
+        geoJob?.cancelAndJoin()   // wait: its finally block saves the cache and would otherwise re-create the data we delete below
         settings.setPhotoMapEnabled(false)
         withContext(Dispatchers.IO) { GeoCache.clear(getApplication<Application>()) }
         geoIndex.value = emptyMap()
@@ -381,6 +386,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val req = OpenRequest(path, name, OpenPolicy.isImageName(name))
             val action = OpenPolicy.decide(OpenMode.fromName(settings.openMode.first()), req.isImage)
             if (action == null) openRequest.value = req else perform(action, req, false)
+        }
+    }
+
+    /** At most 3 ads per day, one per time window, only when idle (see core/AdSchedule). */
+    fun maybeShowAd(activity: android.app.Activity) {
+        viewModelScope.launch {
+            val now = System.currentTimeMillis()
+            if (!AdsManager.canShowAds() || opProgress.value != null || conflict.value != null) return@launch
+            if (now - AdsManager.appStartMs < AdSchedule.MIN_SESSION_MS) return@launch
+            val zone = java.util.TimeZone.getDefault()
+            val st = AdSchedule.parse(settings.adState.first())
+            if (!AdSchedule.canShow(now, zone, st)) return@launch
+            settings.setAdState(AdSchedule.encode(AdSchedule.record(now, zone, st)))
+            AdsManager.showInterstitial(activity)
         }
     }
 
@@ -503,14 +522,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val cr = getApplication<Application>().contentResolver
         val rootSet = roots.value
         val left = ArrayList<FileEntry>(); var moved = 0; var failed = 0
+        val session = TrashStore.Session()
         withContext(Dispatchers.IO) {
-            for (e in entries) {
-                val docId = TrashStore.docIdOf(e); val tree = docId?.let { TrashStore.rootFor(rootSet, it) }
-                if (docId == null || tree == null) { left += e; continue }
-                val ok = TrashStore.trash(cr, tree, docId, TrashStore.parentDocId(docId), e.name, e.size, false)
-                if (ok) moved++ else failed++
-                logOp("سلة", e.name, "", e.path, "", ok, if (!ok) "تعذر النقل إلى السلة (لم يُحذف شيء)" else null)
-            }
+            try {
+                for (e in entries) {
+                    val docId = TrashStore.docIdOf(e); val tree = docId?.let { TrashStore.rootFor(rootSet, it) }
+                    if (docId == null || tree == null) { left += e; continue }
+                    val ok = TrashStore.trash(cr, tree, docId, TrashStore.parentDocId(docId), e.name, e.size, false, session)
+                    if (ok) moved++ else failed++
+                    logOp("سلة", e.name, "", e.path, "", ok, if (!ok) "تعذر النقل إلى السلة (لم يُحذف شيء)" else null)
+                }
+            } finally { kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { TrashStore.flush(cr, session) } }
         }
         if (moved > 0) rescan()
         val parts = ArrayList<String>()
@@ -601,12 +623,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         fun isFs(e: FileEntry) = e.path.startsWith("file:")
         fun key(e: FileEntry) = Triple(e.name, e.size, (e.modifiedMs ?: -1L) / 1000)
         fun place(e: FileEntry) = FolderTree.normalize(e.parent) to e.name
-        val saf = all.filter { !isMedia(it) && !isFs(it) }.map(::key).toSet()
+        val safList = all.filter { !isMedia(it) && !isFs(it) }
+        val saf = safList.map(::key).toSet()
+        val safKeyPlaces = safList.map { key(it) to place(it) }.toSet()
         val mediaKeys = all.filter { isMedia(it) }.map(::key).toSet()
         val mediaPlaces = all.filter { isMedia(it) }.map(::place).toSet()
         return all.filter { e ->
             when {
-                isMedia(e) -> key(e) !in saf
+                isMedia(e) -> !(key(e) in saf && (key(e) to place(e)) in safKeyPlaces)
                 isFs(e) -> key(e) !in saf && key(e) !in mediaKeys && place(e) !in mediaPlaces
                 else -> true
             }
@@ -702,7 +726,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         message.value = "جارٍ فك الضغط…"
         val (counts, note) = withContext(Dispatchers.IO) {
             val cr = getApplication<Application>().contentResolver
-            var done = 0; var skipped = 0; var failed = 0; var note: String? = null
+            var done = 0; var skipped = 0; var failed = 0; var note: String? = null; var totalBytes = 0L; val maxBytes = 20L * 1024 * 1024 * 1024
             try {
                 (cr.openInputStream(Uri.parse(e.path)) ?: throw java.io.IOException("تعذر فتح الأرشيف")).use { ins ->
                     ZipLab.forEachFile(ins) { name, stream ->
@@ -714,7 +738,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                             if (SafOps.childExists(cr, destTree, dirId, segs.last())) skipped++
                             else {
                                 doc = SafOps.createFile(cr, destTree, dirId, segs.last()) ?: throw java.io.IOException("تعذر إنشاء الملف")
-                                (cr.openOutputStream(doc, "w") ?: throw java.io.IOException("تعذر الكتابة")).use { o -> stream.copyTo(o) }
+                                (cr.openOutputStream(doc, "w") ?: throw java.io.IOException("تعذر الكتابة")).use { o -> totalBytes += stream.copyTo(o) }
+                                if (totalBytes > maxBytes) throw java.util.zip.ZipException("تجاوز الحد الأقصى لحجم الاستخراج (20 جيجابايت)؛ أُوقف حمايةً من الأرشيفات الخبيثة")
                                 done++
                             }
                         } catch (ex: java.util.zip.ZipException) {

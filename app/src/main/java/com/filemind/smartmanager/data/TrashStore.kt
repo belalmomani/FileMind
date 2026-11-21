@@ -70,8 +70,28 @@ object TrashStore {
         return runCatching { cr.openOutputStream(uri, "wt")?.bufferedWriter()?.use { it.write(TrashIndex.encode(list)); true } == true }.getOrDefault(false)
     }
 
+    /**
+     * Batch helper: remembers the trash folder and the index of each granted folder, so deleting many files rewrites index.txt once per [FLUSH_EVERY]
+     * items instead of once per file. Call [flush] when the batch ends. If the app dies mid-batch the moved files stay in the trash (listed, date unknown, never auto-purged).
+     */
+    class Session {
+        internal val trees = HashMap<String, Uri>()
+        internal val trashIds = HashMap<String, String>()
+        internal val records = HashMap<String, MutableList<TrashRecord>>()
+        internal var unsaved = 0
+    }
+    private const val FLUSH_EVERY = 50
+
+    fun flush(cr: ContentResolver, s: Session) {
+        for ((k, list) in s.records) {
+            val tree = s.trees[k] ?: continue; val trashId = s.trashIds[k] ?: continue
+            writeIndex(cr, tree, trashId, list)
+        }
+        s.unsaved = 0
+    }
+
     /** Moves one item into the trash. [expectSize] guards against moving a different file that merely has the same path. */
-    fun trash(cr: ContentResolver, tree: Uri, docId: String, parentDocId: String, name: String, expectSize: Long?, isDir: Boolean): Boolean {
+    fun trash(cr: ContentResolver, tree: Uri, docId: String, parentDocId: String, name: String, expectSize: Long?, isDir: Boolean, session: Session? = null): Boolean {
         if (docId.contains(TRASH_DIR)) return false
         return try {
             val src = docUri(tree, docId)
@@ -80,14 +100,21 @@ object TrashStore {
             } ?: false
             if (!same) return false
             val now = System.currentTimeMillis()
-            val trashId = SafOps.ensureFolder(cr, tree, listOf(TRASH_DIR))
-            if (findChild(cr, tree, trashId, ".nomedia") == null) SafOps.createFile(cr, tree, trashId, ".nomedia")
-            val records = readIndex(cr, tree, trashId)
+            val key = tree.toString()
+            val trashId = session?.trashIds?.get(key) ?: SafOps.ensureFolder(cr, tree, listOf(TRASH_DIR)).also {
+                if (findChild(cr, tree, it, ".nomedia") == null) SafOps.createFile(cr, tree, it, ".nomedia")
+                session?.let { s -> s.trashIds[key] = it; s.trees[key] = tree }
+            }
+            val records: List<TrashRecord> = session?.records?.getOrPut(key) { readIndex(cr, tree, trashId).toMutableList() } ?: readIndex(cr, tree, trashId)
             val id = TrashIndex.newId(now, records.map { it.id }.toSet())
             val batchId = SafOps.ensureFolder(cr, tree, listOf(TRASH_DIR, id))
             val moved = DocumentsContract.moveDocument(cr, src, docUri(tree, parentDocId), docUri(tree, batchId))
             if (moved == null) { runCatching { DocumentsContract.deleteDocument(cr, docUri(tree, batchId)) }; return false }
-            writeIndex(cr, tree, trashId, records + TrashRecord(id, now, parentDocId, name, expectSize ?: 0L, isDir))
+            val rec = TrashRecord(id, now, parentDocId, name, expectSize ?: 0L, isDir)
+            if (session != null) {
+                (records as MutableList<TrashRecord>).add(rec)
+                if (++session.unsaved >= FLUSH_EVERY) flush(cr, session)
+            } else writeIndex(cr, tree, trashId, records + rec)
             true
         } catch (e: Exception) { false }
     }

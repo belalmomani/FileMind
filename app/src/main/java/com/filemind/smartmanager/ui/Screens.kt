@@ -1,6 +1,7 @@
 package com.filemind.smartmanager.ui
 
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.horizontalScroll
 import com.filemind.smartmanager.core.SortOrder
 import com.filemind.smartmanager.core.SortKey
@@ -36,6 +37,7 @@ import androidx.core.content.ContextCompat
 import com.filemind.smartmanager.AppViewModel
 import com.filemind.smartmanager.BuildConfig
 import com.filemind.smartmanager.ads.AdsManager
+import com.filemind.smartmanager.core.SmartSuggestions
 import com.filemind.smartmanager.core.*
 import com.filemind.smartmanager.data.ThemeMode
 import kotlinx.coroutines.launch
@@ -46,7 +48,7 @@ private fun mediaPermissions(): Array<String> =
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HomeScreen(vm: AppViewModel, openCategory: (Category) -> Unit, openQuery: (String, FileFilter) -> Unit, openFolders: () -> Unit, openTrash: () -> Unit, openOps: () -> Unit, openSettings: () -> Unit, openStorage: () -> Unit, openOrganizer: () -> Unit, openDuplicates: () -> Unit, openArchives: () -> Unit, openTimeline: () -> Unit, openCompare: () -> Unit, openBrowser: () -> Unit) {
+fun HomeScreen(vm: AppViewModel, openCategory: (Category) -> Unit, openQuery: (String, FileFilter) -> Unit, openFolders: () -> Unit, openTrash: () -> Unit, openOps: () -> Unit, openSettings: () -> Unit, openStorage: () -> Unit, openOrganizer: () -> Unit, openDuplicates: () -> Unit, openArchives: () -> Unit, openTimeline: () -> Unit, openCompare: () -> Unit, openBrowser: () -> Unit, openExplorer: () -> Unit = {}) {
     val ctx = LocalContext.current
     val files by vm.files.collectAsState()
     val scanning by vm.scanning.collectAsState()
@@ -211,6 +213,35 @@ fun HomeScreen(vm: AppViewModel, openCategory: (Category) -> Unit, openQuery: (S
             Text("يحجب أندرويد هذه الملفات عن التطبيقات. لعرضها فعّل «الوصول لكل الملفات»: إذن اختياري يُمنح من إعدادات النظام ويمكنك سحبه في أي وقت.", style = MaterialTheme.typography.bodySmall)
             TextButton({ openAllFilesSettings(ctx) }) { Text("تفعيل الوصول لكل الملفات") }
         } }
+        // ---- Explorer-style entry points: visible search, quick access, newest files, clean-up hints ----
+        OutlinedButton({ showAsk = true }, Modifier.fillMaxWidth()) { Text("🔍  اسأل ملفاتك أو ابحث بصوتك…") }
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("التنزيلات" to "Download", "الكاميرا" to "DCIM", "لقطات الشاشة" to "Screenshots", "واتساب" to "WhatsApp", "المستندات" to "Documents").forEach { (label, key) ->
+                AssistChip({ openQuery(label, FileFilter(folderContains = key)) }, { Text(label) })
+            }
+        }
+        val recentFiles = remember(files) { SmartSuggestions.recent(files, 10) }
+        if (recentFiles.isNotEmpty()) {
+            Text("آخر الملفات", style = MaterialTheme.typography.titleMedium)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                recentFiles.forEach { f ->
+                    Card(Modifier.width(130.dp).clickable { vm.requestOpen(f.path) }) {
+                        Column(Modifier.padding(10.dp)) { Text(f.name, maxLines = 2, style = MaterialTheme.typography.bodySmall); Text(fmtSize(f.size), style = MaterialTheme.typography.labelSmall) }
+                    }
+                }
+            }
+        }
+        val smart = remember(files, reviewMonths) { SmartSuggestions.build(files, System.currentTimeMillis(), reviewMonths) }
+        if (smart.items.isNotEmpty()) Card { Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("💡 اقتراحات ذكية للتنظيف", style = MaterialTheme.typography.titleSmall)
+            Text("يمكنك تحرير حتى ${fmtSize(smart.freeableBytes)} بعد المراجعة — لا يُحذف شيء دون تأكيدك.", style = MaterialTheme.typography.bodySmall)
+            smart.items.forEach { s ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("${s.title}: ${s.count} ملف · ${fmtSize(s.bytes)}", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                    TextButton({ openCategory(s.category) }) { Text("مراجعة") }
+                }
+            }
+        } }
         val folderTree = remember(files) { FolderTree.build(files) }
         val usedNodes = remember(mostUsed, folderTree) { mostUsed.mapNotNull { u -> FolderTree.find(folderTree, u.path)?.let { u to it } } }
         if (usedNodes.isNotEmpty()) {
@@ -220,7 +251,8 @@ fun HomeScreen(vm: AppViewModel, openCategory: (Category) -> Unit, openQuery: (S
             }
         }
         HomeIconGrid(listOf(
-            HomeEntry("المتصفح", "📂", Color(0xFFFFB74D), Color(0xFFFB8C00), openBrowser),
+            HomeEntry("الذاكرة", "📱", Color(0xFF81C784), Color(0xFF388E3C), openExplorer),
+                HomeEntry("المتصفح", "📂", Color(0xFFFFB74D), Color(0xFFFB8C00), openBrowser),
             HomeEntry("المجلدات", "🗂️", Color(0xFF4DB6AC), Color(0xFF00897B), openFolders),
             HomeEntry("التخزين", "📊", Color(0xFF4FC3F7), Color(0xFF0288D1), openStorage),
             HomeEntry("التنظيم", "✨", Color(0xFFBA68C8), Color(0xFF8E24AA), openOrganizer),
@@ -260,7 +292,6 @@ fun HomeScreen(vm: AppViewModel, openCategory: (Category) -> Unit, openQuery: (S
             }) { Text("اسأل") }
         }
         askMsg?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        // TODO: voice command button (SpeechRecognizer) wired to the same ArabicQueryParser; never run destructive actions from voice without confirmation.
         }
     }
     if (showRationale) AlertDialog(
@@ -423,7 +454,7 @@ fun OperationsScreen(vm: AppViewModel, onBack: () -> Unit) {
         running?.let { Row(verticalAlignment = Alignment.CenterVertically) { Text("عملية جارية: $it", Modifier.weight(1f)); TextButton({ vm.stopOp() }) { Text("إيقاف") } } }
         msg?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
         if (shown.isEmpty()) Text("لا توجد عمليات مسجلة بعد.", Modifier.padding(16.dp))
-        // TODO: undo for operations where source/destination info allows; running/paused ops with resume (WorkManager).
+        // TODO: undo for operations where source/destination info allows.
         LazyColumn {
             items(shown, key = { it.id }) { l ->
                 Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
@@ -454,6 +485,7 @@ fun SettingsScreen(vm: AppViewModel, mode: ThemeMode, onBack: () -> Unit) {
     val trashDays by vm.settings.trashDays.collectAsState(initial = 30)
     val photoMap by vm.settings.photoMapEnabled.collectAsState(initial = false)
     val showThumbs by vm.settings.showThumbs.collectAsState(initial = true)
+    var showLicenses by remember { mutableStateOf(false) }
     LazyColumn(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item { TextButton(onBack) { Text("رجوع") }; Text("المظهر", style = MaterialTheme.typography.titleMedium) }
         items(ThemeMode.entries.toList()) { m ->
@@ -548,7 +580,13 @@ fun SettingsScreen(vm: AppViewModel, mode: ThemeMode, onBack: () -> Unit) {
             Text("معطّل افتراضياً. عند تفعيله تُرسل عند حدوث عطل معلومات تقنية فقط (نوع الجهاز والنظام وسجل العطل ومعرّف تثبيت)، دون أسماء ملفاتك أو محتوياتها.", style = MaterialTheme.typography.bodySmall)
             Text("حالة Start.io: " + if (AdsManager.isConfigured) "مهيّأ" else "غير مهيّأ (أضف startio.appId في local.properties)")
             Text("الإصدار ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
-            // TODO: indexing, voice, log retention, cloud, backup-before-replace settings.
+            TextButton({ showLicenses = true }) { Text("تراخيص المكتبات المستخدمة") }
+            if (showLicenses) AlertDialog(
+                onDismissRequest = { showLicenses = false },
+                title = { Text("تراخيص المكتبات") },
+                text = { Text(LicensesText.TEXT, Modifier.verticalScroll(rememberScrollState()), style = MaterialTheme.typography.bodySmall) },
+                confirmButton = { TextButton({ showLicenses = false }) { Text("إغلاق") } },
+            )
         }
     }
 }

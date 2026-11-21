@@ -25,7 +25,7 @@ jobs:
       - name: Accept SDK licenses
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
       - uses: gradle/actions/setup-gradle@v4
-        with: { gradle-version: 8.9 }
+        with: { gradle-version: 8.11.1 }
       - name: Unit tests
         run: gradle :app:testDebugUnitTest --stacktrace
       - name: Debug APK

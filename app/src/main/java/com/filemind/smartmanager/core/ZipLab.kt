@@ -40,7 +40,7 @@ object ZipLab {
                     items += ZipItem(n, size.coerceAtLeast(0), e.isDirectory)
                 }
             }
-        } catch (e: ZipException) { error = describe(e) } catch (e: IOException) { error = describe(e) }
+        } catch (e: ZipException) { error = describe(e) } catch (e: Exception) { error = describe(e) }
         return Listing(items, unsafe, error)
     }
 

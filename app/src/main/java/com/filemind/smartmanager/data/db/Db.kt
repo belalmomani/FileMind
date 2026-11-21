@@ -103,7 +103,7 @@ interface SnapshotDao {
 
 @Database(
     entities = [OperationLog::class, SavedFilterEntity::class, SavedTaskEntity::class, PendingOp::class, PendingItem::class, SnapshotEntity::class, IndexedFile::class, NamedFilter::class],
-    version = 4, exportSchema = false,
+    version = 4, exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun logs(): LogDao
@@ -116,9 +116,12 @@ abstract class AppDatabase : RoomDatabase() {
     companion object {
         @Volatile private var inst: AppDatabase? = null
         fun get(ctx: Context): AppDatabase = inst ?: synchronized(this) {
-            // TODO: replace destructive fallback with real migrations once the app is published.
             inst ?: Room.databaseBuilder(ctx.applicationContext, AppDatabase::class.java, "filemind.db")
-                .fallbackToDestructiveMigration().build().also { inst = it }
+                .addMigrations(*Migrations.ALL)
+                // Versions 1-3 existed only on development devices. From version 4 on, every schema change MUST ship a Migration
+                // (see Migrations.kt) so pending operations, logs and saved filters survive an update.
+                .fallbackToDestructiveMigrationFrom(1, 2, 3)
+                .build().also { inst = it }
         }
     }
 }

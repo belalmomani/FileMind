@@ -21,11 +21,11 @@ val signing = props("keystore.properties")   // NOT committed
 
 android {
     namespace = "com.filemind.smartmanager"
-    compileSdk = 35
+    compileSdk = 36
     defaultConfig {
         applicationId = "com.filemind.smartmanager"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 36
         // Overridable from CI: -PappVersionCode=N -PappVersionName=X.Y.Z (release workflow). Defaults keep local builds unchanged.
         versionCode = (findProperty("appVersionCode") as String?)?.toIntOrNull() ?: 1
         versionName = (findProperty("appVersionName") as String?) ?: "1.0.0"
@@ -68,6 +68,10 @@ android {
     kotlinOptions { jvmTarget = "17" }
 }
 
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
+}
+
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2024.09.00")
     implementation(composeBom)
@@ -77,7 +81,7 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.9.2")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.6")
     implementation("androidx.datastore:datastore-preferences:1.1.1")
-    implementation("androidx.work:work-runtime-ktx:2.9.1")
+    implementation("androidx.work:work-runtime-ktx:2.10.0")
     implementation("androidx.room:room-runtime:2.6.1")
     implementation("androidx.room:room-ktx:2.6.1")
     ksp("androidx.room:room-compiler:2.6.1")
