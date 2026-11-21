@@ -4,7 +4,7 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 /**
- * Real migrations. Version 4 is the baseline (see app/schemas/*.json, exported by Room on every build; commit them).
+ * Real migrations. Version 4 is the baseline (see the JSON files in app/schemas, exported by Room on every build; commit them).
  *
  * When you change an entity:
  *  1. bump `version` in AppDatabase,
