@@ -220,13 +220,24 @@ fun HomeScreen(vm: AppViewModel, openCategory: (Category) -> Unit, openQuery: (S
                 AssistChip({ openQuery(label, FileFilter(folderContains = key)) }, { Text(label) })
             }
         }
+        val homeDeleter = rememberDeleter(vm) { }
+        var confirmRecent by remember { mutableStateOf<FileEntry?>(null) }
+        confirmRecent?.let { e ->
+            AlertDialog(
+                onDismissRequest = { confirmRecent = null },
+                title = { Text("حذف «${e.name}»؟") },
+                text = { Text("يُنقل إلى السلة إن أمكن، وإلا يُحذف بعد تأكيد النظام.") },
+                confirmButton = { TextButton({ confirmRecent = null; homeDeleter(listOf(e)) }) { Text("حذف", color = MaterialTheme.colorScheme.error) } },
+                dismissButton = { TextButton({ confirmRecent = null }) { Text("إلغاء") } },
+            )
+        }
         val recentFiles = remember(files) { SmartSuggestions.recent(files, 10) }
         if (recentFiles.isNotEmpty()) {
             Text("آخر الملفات", style = MaterialTheme.typography.titleMedium)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 recentFiles.forEach { f ->
                     Card(Modifier.width(130.dp).clickable { vm.requestOpen(f.path) }) {
-                        Column(Modifier.padding(10.dp)) { Text(f.name, maxLines = 2, style = MaterialTheme.typography.bodySmall); Text(fmtSize(f.size), style = MaterialTheme.typography.labelSmall) }
+                        Column(Modifier.padding(10.dp)) { Text(f.name, maxLines = 2, style = MaterialTheme.typography.bodySmall); Text(fmtSize(f.size), style = MaterialTheme.typography.labelSmall); TextButton({ confirmRecent = f }) { Text("🗑️ حذف", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error) } }
                     }
                 }
             }
@@ -242,7 +253,8 @@ fun HomeScreen(vm: AppViewModel, openCategory: (Category) -> Unit, openQuery: (S
                 }
             }
         } }
-        val folderTree = remember(files) { FolderTree.build(files) }
+        val emptyTree = remember { FolderTree.build(emptyList()) }
+        val folderTree by produceState(emptyTree, files) { value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { FolderTree.build(files) } }
         val usedNodes = remember(mostUsed, folderTree) { mostUsed.mapNotNull { u -> FolderTree.find(folderTree, u.path)?.let { u to it } } }
         if (usedNodes.isNotEmpty()) {
             Text("الأكثر استخداماً (المجلدات)", style = MaterialTheme.typography.titleMedium)
@@ -377,7 +389,13 @@ fun FoldersScreen(vm: AppViewModel, onOpen: (String) -> Unit, onBack: () -> Unit
     val allFiles by vm.allFilesAccess.collectAsState()
     val ctx = LocalContext.current
     var showHidden by remember { mutableStateOf(true) }
-    val root = remember(files, empties) { FolderTree.build(files, empties) }
+    val emptyRoot = remember { FolderTree.build(emptyList()) }
+    val folderDeleter = rememberDeleter(vm) { }
+    var confirmEntries by remember { mutableStateOf<List<FileEntry>>(emptyList()) }
+    var confirmLabel by remember { mutableStateOf("") }
+    val folderTrashDays by vm.settings.trashDays.collectAsState(initial = 30)
+    fun collectFiles(n: FolderNode): List<FileEntry> = n.files + n.children.values.flatMap { collectFiles(it) }
+    val root by produceState(emptyRoot, files, empties) { value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { FolderTree.build(files, empties) } }
     val node = FolderTree.find(root, path) ?: root
     // Back goes up one folder first, and leaves the screen only from the top.
     androidx.activity.compose.BackHandler(enabled = path.isNotEmpty()) { path = path.substringBeforeLast('/', "") }
@@ -410,7 +428,15 @@ fun FoldersScreen(vm: AppViewModel, onOpen: (String) -> Unit, onBack: () -> Unit
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("${node.totalFiles} ملف · ${fmtSize(node.totalSize)}", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
             if (path.isNotEmpty()) TextButton({ onOpen(path) }) { Text("عرض ملفاته كقائمة") }
+            if (path.isNotEmpty() && node.totalFiles > 0) TextButton({ confirmEntries = collectFiles(node); confirmLabel = "المجلد «" + node.name + "»" }) { Text("🗑️ حذف المجلد", color = MaterialTheme.colorScheme.error) }
         }
+        if (confirmEntries.isNotEmpty()) AlertDialog(
+            onDismissRequest = { confirmEntries = emptyList() },
+            title = { Text("حذف $confirmLabel؟") },
+            text = { Text("سيُحذف ${confirmEntries.size} ملف بكل ما بداخله. " + (if (folderTrashDays > 0) "يُنقل إلى السلة إن أمكن، وإلا يُحذف بعد تأكيد النظام." else "الحذف نهائي ولا يمكن التراجع عنه.")) },
+            confirmButton = { TextButton({ val l = confirmEntries; confirmEntries = emptyList(); folderDeleter(l) }) { Text("حذف", color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton({ confirmEntries = emptyList() }) { Text("إلغاء") } },
+        )
         if (subfolders.isEmpty() && direct.isEmpty()) Text("لا توجد ملفات.", Modifier.padding(16.dp))
         LazyColumn {
             items(subfolders, key = { "d:" + it.path }) { d ->
@@ -420,6 +446,7 @@ fun FoldersScreen(vm: AppViewModel, onOpen: (String) -> Unit, onBack: () -> Unit
                         Text(d.name, maxLines = 1)
                         Text("${d.totalFiles} ملف · ${fmtSize(d.totalSize)}" + (if (d.children.isNotEmpty()) " · ${d.children.size} مجلد" else ""), style = MaterialTheme.typography.bodySmall)
                     }
+                    TextButton({ confirmEntries = collectFiles(d); confirmLabel = "المجلد «" + d.name + "»" }) { Text("🗑️") }
                     Text("›")
                 }
             }
@@ -433,6 +460,7 @@ fun FoldersScreen(vm: AppViewModel, onOpen: (String) -> Unit, onBack: () -> Unit
                         Text(e.name, maxLines = 1)
                         Text(fmtSize(e.size) + (e.modifiedMs?.let { " · " + fmtDate(it) } ?: ""), style = MaterialTheme.typography.bodySmall)
                     }
+                    TextButton({ confirmEntries = listOf(e); confirmLabel = "الملف «" + e.name + "»" }) { Text("🗑️") }
                 }
             }
         }

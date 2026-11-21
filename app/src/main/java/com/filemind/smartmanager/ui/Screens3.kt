@@ -35,19 +35,33 @@ private fun ArchiveList(vm: AppViewModel, onBack: () -> Unit) {
     var showSort by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val archives = remember(files, sortOrder) { files.filter { it.type == FileType.ARCHIVE }.sortedByOrder(sortOrder) }
+    val archiveDeleter = rememberDeleter(vm) { }
+    var confirmArchive by remember { mutableStateOf<com.filemind.smartmanager.core.FileEntry?>(null) }
+    confirmArchive?.let { e ->
+        AlertDialog(
+            onDismissRequest = { confirmArchive = null },
+            title = { Text("حذف «${e.name}»؟") },
+            text = { Text("يُنقل إلى السلة إن أمكن، وإلا يُحذف بعد تأكيد النظام.") },
+            confirmButton = { TextButton({ confirmArchive = null; archiveDeleter(listOf(e)) }) { Text("حذف", color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton({ confirmArchive = null }) { Text("إلغاء") } },
+        )
+    }
     if (showSort) SortSheet(sortOrder, { scope.launch { vm.settings.setListSort(it.name) } }, { showSort = false })
     Column(Modifier.fillMaxSize().padding(12.dp)) {
         TextButton(onBack) { Text("رجوع") }
         Text("مختبر الأرشيفات", style = MaterialTheme.typography.titleLarge)
         AssistChip({ showSort = true }, { Text("⇅ " + sortOrder.shortLabel) })
-        Text("ZIP: عرض واستخراج آمن وإنشاء من المتصفح. 7Z وRAR: عرض المحتويات والبحث فقط (بلا استخراج). RAR5 والأرشيفات المحمية بكلمة مرور غير مدعومة. لا يُحذف أي أرشيف.", style = MaterialTheme.typography.bodySmall)
+        Text("ZIP: عرض واستخراج آمن وإنشاء من المتصفح. 7Z وRAR: عرض المحتويات والبحث فقط (بلا استخراج). RAR5 والأرشيفات المحمية بكلمة مرور غير مدعومة.", style = MaterialTheme.typography.bodySmall)
         // TODO: RAR/7Z extraction, archive-vs-archive comparison.
         if (archives.isEmpty()) Text("لا توجد أرشيفات في الملفات المفحوصة. أضف مجلداً من الشاشة الرئيسية.", Modifier.padding(16.dp))
         LazyColumn {
             items(archives, key = { it.path }) { e ->
-                Column(Modifier.fillMaxWidth().clickable { vm.openArchive(e) }.padding(vertical = 8.dp)) {
-                    Text(e.name, maxLines = 1)
-                    Text("${e.extension?.uppercase()} · ${fmtSize(e.size)} · ${fmtDate(e.modifiedMs)} · ${e.parent}", style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                Row(Modifier.fillMaxWidth().clickable { vm.openArchive(e) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(e.name, maxLines = 1)
+                        Text("${e.extension?.uppercase()} · ${fmtSize(e.size)} · ${fmtDate(e.modifiedMs)} · ${e.parent}", style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                    }
+                    TextButton({ confirmArchive = e }) { Text("🗑️") }
                 }
             }
         }

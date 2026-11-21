@@ -105,6 +105,7 @@ app/src/test/java/com/filemind/smartmanager/core/MergePlanTest.kt
 app/src/test/java/com/filemind/smartmanager/core/OpenPolicyTest.kt
 app/src/test/java/com/filemind/smartmanager/core/OrganizerNamingTest.kt
 app/src/test/java/com/filemind/smartmanager/core/LocalTimeZoneTest.kt
+app/src/test/java/com/filemind/smartmanager/core/OpenPolicyVideoTest.kt
 app/src/test/java/com/filemind/smartmanager/core/FileTreeOpsAndTrashTest.kt
 app/src/test/java/com/filemind/smartmanager/core/AdScheduleTest.kt
 app/src/test/java/com/filemind/smartmanager/core/SmartSuggestionsTest.kt

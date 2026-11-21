@@ -76,7 +76,8 @@ fun BrowserScreen(vm: AppViewModel, onBack: () -> Unit) {
     var pendingMove by remember { mutableStateOf(true) }
     val cur = stack.lastOrNull()
     LaunchedEffect(cur?.docId) { cur?.docId?.let { id -> FolderTree.normalize(id).takeIf { it.isNotEmpty() }?.let { vm.recordFolder(it) } } }
-    val folderTree = remember(files) { FolderTree.build(files) }
+    val emptyTree = remember { FolderTree.build(emptyList()) }
+    val folderTree by produceState(emptyTree, files) { value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { FolderTree.build(files) } }
 
     LaunchedEffect(cur, reload) {
         result = null
@@ -121,13 +122,19 @@ fun BrowserScreen(vm: AppViewModel, onBack: () -> Unit) {
                         vm.logOp("سلة", i.name, "", i.uri, "", ok, if (!ok) "تعذر النقل إلى السلة (لم يُحذف شيء)" else null)
                     } else {
                         val ok = runCatching { DocumentsContract.deleteDocument(cr, Uri.parse(i.uri)) }.getOrDefault(false)
+                        if (ok) moved++ else failed++
                         vm.logOp("حذف", i.name, "", i.uri, "", ok, if (!ok) "فشل الحذف" else null)
                     }
                 }
             }
             val parts = ArrayList<String>()
-            if (moved > 0) parts += "نُقل $moved عنصر إلى السلة (تُحذف نهائياً بعد $days يوماً)"
-            if (failed > 0) parts += "تعذر نقل $failed عنصر إلى السلة فبقي كما هو"
+            if (days > 0) {
+                if (moved > 0) parts += "نُقل $moved عنصر إلى السلة (تُحذف نهائياً بعد $days يوماً)"
+                if (failed > 0) parts += "تعذر نقل $failed عنصر إلى السلة فبقي كما هو"
+            } else {
+                if (moved > 0) parts += "تم حذف $moved عنصر"
+                if (failed > 0) parts += "تعذر حذف $failed عنصر"
+            }
             if (parts.isNotEmpty()) vm.message.value = parts.joinToString("، ")
             selected.clear(); reload++; vm.rescan()
         }

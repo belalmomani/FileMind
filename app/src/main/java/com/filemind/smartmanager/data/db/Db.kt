@@ -91,6 +91,8 @@ abstract class IndexDao {
     @Query("DELETE FROM indexed_file") abstract suspend fun clear()
     @Insert(onConflict = OnConflictStrategy.REPLACE) abstract suspend fun insertAll(l: List<IndexedFile>)
     @Transaction open suspend fun replaceAll(l: List<IndexedFile>) { clear(); l.chunked(500).forEach { insertAll(it) } }
+    /** Same, without ever holding a second full copy of the index in memory. */
+    @Transaction open suspend fun replaceAllChunks(chunks: Sequence<List<IndexedFile>>) { clear(); chunks.forEach { insertAll(it) } }
 }
 
 @Dao

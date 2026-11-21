@@ -28,7 +28,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.first
 
 /** A file the user asked to open, waiting for (or past) the "open with" choice. */
-class OpenRequest(val path: String, val name: String, val isImage: Boolean)
+class OpenRequest(val path: String, val name: String, val isImage: Boolean, val isVideo: Boolean = false)
 
 /** A folder shown under "most used" on the Home screen: its normalized path and how many times it was entered. */
 class UsedFolder(val path: String, val count: Int)
@@ -80,7 +80,28 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var pending: CompletableDeferred<Pair<ConflictDecision, Boolean>>? = null
     private var applyAll: ConflictDecision? = null
 
-    fun rescan() = viewModelScope.launch {
+    private var scanJob: Job? = null
+    private var scanAgain = false
+
+    /**
+     * One scan at a time (two parallel scans of a big storage doubled the memory use and killed the app). A request that arrives
+     * while a scan runs is remembered and runs right after. Any failure, even OutOfMemoryError, is reported instead of crashing.
+     */
+    fun rescan(): Job {
+        val running = scanJob
+        if (running != null && running.isActive) { scanAgain = true; return running }
+        return viewModelScope.launch {
+            try {
+                do { scanAgain = false; scanOnce() } while (scanAgain)
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e
+            } catch (e: Throwable) {
+                scanning.value = false
+                message.value = "تعذر إكمال الفحص (${e.javaClass.simpleName}). أعد المحاولة؛ وإن تكرر فأرسل لي التقرير من شاشة الأعطال."
+            }
+        }.also { scanJob = it }
+    }
+
+    private suspend fun scanOnce() {
         scanning.value = true
         val (all, failed, empties) = withContext(Dispatchers.IO) {
             val cr = getApplication<Application>().contentResolver
@@ -95,7 +116,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         files.value = all; failedFolders.value = failed; emptyDirs.value = empties.toSet(); scanning.value = false
         if (failed.isEmpty()) withContext(Dispatchers.IO) {
             runCatching {
-                db.index().replaceAll(all.map { IndexedFile(it.path, it.name, it.size, it.modifiedMs, it.exifDateMs, it.parent) })
+                db.index().replaceAllChunks(all.asSequence().map { IndexedFile(it.path, it.name, it.size, it.modifiedMs, it.exifDateMs, it.parent) }.chunked(2000))
                 settings.setIndexTime(System.currentTimeMillis())
             }
         }
@@ -372,6 +393,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ---- Opening files: one place decides between the built-in viewer, the system "open with" chooser, the default app and the system explorer ----
     val openRequest = MutableStateFlow<OpenRequest?>(null)
     val viewerImage = MutableStateFlow<OpenRequest?>(null)
+    val viewerVideo = MutableStateFlow<OpenRequest?>(null)
 
     private fun displayNameOf(path: String): String? = runCatching {
         getApplication<Application>().contentResolver.query(Uri.parse(path), arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
@@ -383,8 +405,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun requestOpen(path: String) {
         viewModelScope.launch {
             val name = withContext(Dispatchers.IO) { displayNameOf(path) } ?: Uri.decode(path.substringAfterLast('/')).substringAfterLast(':')
-            val req = OpenRequest(path, name, OpenPolicy.isImageName(name))
-            val action = OpenPolicy.decide(OpenMode.fromName(settings.openMode.first()), req.isImage)
+            val req = OpenRequest(path, name, OpenPolicy.isImageName(name), OpenPolicy.isVideoName(name))
+            val action = OpenPolicy.decide(OpenMode.fromName(settings.openMode.first()), req.isImage, req.isVideo)
             if (action == null) openRequest.value = req else perform(action, req, false)
         }
     }
@@ -407,7 +429,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         openRequest.value = null
         if (rememberChoice) OpenPolicy.modeToRemember(action)?.let { m -> viewModelScope.launch { settings.setOpenMode(m.name) } }
         when (action) {
-            OpenAction.INTERNAL -> viewerImage.value = req
+            OpenAction.INTERNAL -> if (req.isVideo) viewerVideo.value = req else viewerImage.value = req
             OpenAction.DEFAULT -> startView(req.path, chooser = false)
             OpenAction.CHOOSER -> startView(req.path, chooser = true)
             OpenAction.EXPLORER -> revealInExplorer(req.path)
@@ -619,18 +641,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * work with every flow), then the walk (file: URIs) which is kept only for files nobody else reported.
      */
     private fun dedupeAcrossSources(all: List<FileEntry>): List<FileEntry> {
-        fun isMedia(e: FileEntry) = Uri.parse(e.path).authority == "media"
+        // Compact 64-bit keys (not Triple/Pair objects): with 400k files the old version held several hundred MB and ran out of memory.
+        fun isMedia(e: FileEntry) = e.path.startsWith("content://media/")
         fun isFs(e: FileEntry) = e.path.startsWith("file:")
-        fun key(e: FileEntry) = Triple(e.name, e.size, (e.modifiedMs ?: -1L) / 1000)
-        fun place(e: FileEntry) = FolderTree.normalize(e.parent) to e.name
-        val safList = all.filter { !isMedia(it) && !isFs(it) }
-        val saf = safList.map(::key).toSet()
-        val safKeyPlaces = safList.map { key(it) to place(it) }.toSet()
-        val mediaKeys = all.filter { isMedia(it) }.map(::key).toSet()
-        val mediaPlaces = all.filter { isMedia(it) }.map(::place).toSet()
+        fun key(e: FileEntry): Long = (e.name.hashCode().toLong() * 1_000_003L + e.size) * 1_000_003L + (e.modifiedMs ?: -1L) / 1000
+        fun place(e: FileEntry): Long = FolderTree.normalize(e.parent).hashCode().toLong() * 1_000_003L + e.name.hashCode()
+        val saf = HashSet<Long>(); val safKeyPlaces = HashSet<Long>()
+        val mediaKeys = HashSet<Long>(); val mediaPlaces = HashSet<Long>()
+        for (e in all) when {
+            isMedia(e) -> { mediaKeys += key(e); mediaPlaces += place(e) }
+            isFs(e) -> {}
+            else -> { saf += key(e); safKeyPlaces += key(e) * 31 + place(e) }
+        }
         return all.filter { e ->
             when {
-                isMedia(e) -> !(key(e) in saf && (key(e) to place(e)) in safKeyPlaces)
+                isMedia(e) -> !(key(e) in saf && (key(e) * 31 + place(e)) in safKeyPlaces)
                 isFs(e) -> key(e) !in saf && key(e) !in mediaKeys && place(e) !in mediaPlaces
                 else -> true
             }
