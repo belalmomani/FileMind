@@ -288,9 +288,10 @@ fun RenameDialog(vm: AppViewModel, entries: List<FileEntry>, onDismiss: () -> Un
     var prefix by remember { mutableStateOf("") }; var suffix by remember { mutableStateOf("") }
     var seq by remember { mutableStateOf(false) }; var date by remember { mutableStateOf(false) }
     var trim by remember { mutableStateOf(false) }; var lower by remember { mutableStateOf(false) }
+    var digits by remember { mutableStateOf(false) }; var diac by remember { mutableStateOf(false) }
     val parents = entries.map { it.parent }.toSet()
     val siblings = remember(entries) { vm.files.value.filter { it.parent in parents }.map { it.name }.toSet() }
-    val opts = RenameOptions(find.ifEmpty { null }, repl, prefix, suffix, if (seq) 1 else null, 3, if (date) "yyyy-MM-dd" else null, false, trim, lower)
+    val opts = RenameOptions(find.ifEmpty { null }, repl, prefix, suffix, if (seq) 1 else null, 3, if (date) "yyyy-MM-dd" else null, false, trim, lower, digits, diac)
     val preview = BulkRenamer.preview(entries, opts, siblings)
     val changed = preview.filter { it.newName != it.entry.name }
     val ok = changed.isNotEmpty() && BulkRenamer.canApply(preview)
@@ -308,6 +309,8 @@ fun RenameDialog(vm: AppViewModel, entries: List<FileEntry>, onDismiss: () -> Un
                 Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(date, { date = it }); Text("تاريخ التعديل في البداية") }
                 Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(trim, { trim = it }); Text("إزالة المسافات") }
                 Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(lower, { lower = it }); Text("أحرف صغيرة") }
+                Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(digits, { digits = it }); Text("تحويل الأرقام العربية ٠١٢ إلى 012") }
+                Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(diac, { diac = it }); Text("حذف التشكيل والتطويل") }
                 HorizontalDivider()
                 preview.take(8).forEach { p -> Text("${p.entry.name} ← ${p.newName}" + if (p.collision) "  ⚠ تعارض" else "", style = MaterialTheme.typography.bodySmall, color = if (p.collision) MaterialTheme.colorScheme.error else Color.Unspecified) }
                 if (preview.any { it.collision }) Text("لا يمكن التنفيذ قبل حل تعارض الأسماء.", color = MaterialTheme.colorScheme.error)

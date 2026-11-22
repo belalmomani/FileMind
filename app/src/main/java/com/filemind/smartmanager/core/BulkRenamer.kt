@@ -10,6 +10,7 @@ data class RenameOptions(
     val sequenceStart: Int? = null, val sequenceDigits: Int = 3,
     val datePattern: String? = null, val useExif: Boolean = false,
     val trimSpaces: Boolean = false, val lowercase: Boolean = false,
+    val arabicDigits: Boolean = false, val stripDiacritics: Boolean = false,
 )
 
 data class RenamePreview(val entry: FileEntry, val newName: String, val collision: Boolean)
@@ -20,6 +21,8 @@ object BulkRenamer {
         val names = entries.mapIndexed { i, e ->
             var base = e.baseName
             if (!o.find.isNullOrEmpty()) base = base.replace(o.find, o.replaceWith)
+            if (o.arabicDigits) base = ArabicText.digitsToLatin(base)
+            if (o.stripDiacritics) base = ArabicText.stripDiacritics(base)
             if (o.trimSpaces) base = base.trim().replace(Regex("\\s+"), "_")
             if (o.lowercase) base = base.lowercase()
             val parts = mutableListOf<String>()

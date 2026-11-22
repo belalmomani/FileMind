@@ -28,6 +28,9 @@ app/src/main/java/com/filemind/smartmanager/core/AdSchedule.kt
 app/src/main/java/com/filemind/smartmanager/core/SmartSuggestions.kt
 app/src/main/java/com/filemind/smartmanager/core/FileTreeOps.kt
 app/src/main/java/com/filemind/smartmanager/core/FileTrash.kt
+app/src/main/java/com/filemind/smartmanager/core/ArabicText.kt
+app/src/main/java/com/filemind/smartmanager/core/StorageForecast.kt
+app/src/main/java/com/filemind/smartmanager/core/WhatsAppCleaner.kt
 app/src/main/java/com/filemind/smartmanager/core/Organizer.kt
 app/src/main/java/com/filemind/smartmanager/core/PerceptualHash.kt
 app/src/main/java/com/filemind/smartmanager/core/PhotoTimeline.kt
@@ -62,6 +65,7 @@ app/src/main/java/com/filemind/smartmanager/ui/FolderIcon.kt
 app/src/main/java/com/filemind/smartmanager/ui/Format.kt
 app/src/main/java/com/filemind/smartmanager/ui/OpenHost.kt
 app/src/main/java/com/filemind/smartmanager/ui/Screens.kt
+app/src/main/java/com/filemind/smartmanager/ui/WhatsAppScreen.kt
 app/src/main/java/com/filemind/smartmanager/ui/ExplorerScreen.kt
 app/src/main/java/com/filemind/smartmanager/ui/LicensesText.kt
 app/src/main/java/com/filemind/smartmanager/ui/Screens10.kt
@@ -105,6 +109,8 @@ app/src/test/java/com/filemind/smartmanager/core/MergePlanTest.kt
 app/src/test/java/com/filemind/smartmanager/core/OpenPolicyTest.kt
 app/src/test/java/com/filemind/smartmanager/core/OrganizerNamingTest.kt
 app/src/test/java/com/filemind/smartmanager/core/LocalTimeZoneTest.kt
+app/src/test/java/com/filemind/smartmanager/core/ArabicAndZipNamesTest.kt
+app/src/test/java/com/filemind/smartmanager/core/WhatsAppAndForecastTest.kt
 app/src/test/java/com/filemind/smartmanager/core/OpenPolicyVideoTest.kt
 app/src/test/java/com/filemind/smartmanager/core/FileTreeOpsAndTrashTest.kt
 app/src/test/java/com/filemind/smartmanager/core/AdScheduleTest.kt

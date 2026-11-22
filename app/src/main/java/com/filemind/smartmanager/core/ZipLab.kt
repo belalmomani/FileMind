@@ -3,6 +3,8 @@ package com.filemind.smartmanager.core
 import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStream
+import java.nio.ByteBuffer
+import java.nio.charset.CodingErrorAction
 import java.security.MessageDigest
 import java.util.zip.ZipException
 import java.util.zip.ZipInputStream
@@ -22,6 +24,27 @@ object ZipLab {
         return parts.joinToString("/") + if (isDir) "/" else ""
     }
 
+    private val cp1256: java.nio.charset.Charset? = runCatching { java.nio.charset.Charset.forName("windows-1256") }.getOrNull()
+
+    /**
+     * ZipInputStream is asked to decode names as ISO-8859-1 (1 byte = 1 char, nothing is lost). This recovers the real text:
+     * names already flagged as UTF-8 stay as they are, valid UTF-8 bytes are decoded as UTF-8, and anything else that turns into
+     * Arabic letters under windows-1256 (zips made by WinRAR/7-Zip/Explorer on Arabic Windows) is shown as Arabic instead of garbage.
+     */
+    fun fixName(n: String): String {
+        if (n.all { it.code < 0x80 }) return n
+        if (n.any { it.code > 0xFF }) return n
+        val bytes = n.toByteArray(Charsets.ISO_8859_1)
+        val utf8 = runCatching {
+            Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT)
+                .decode(ByteBuffer.wrap(bytes)).toString()
+        }.getOrNull()
+        if (utf8 != null) return utf8
+        val cs = cp1256 ?: return n
+        val ar = String(bytes, cs)
+        return if (ar.any { it in '\u0600'..'\u06FF' }) ar else n
+    }
+
     private fun describe(e: Exception) =
         if (e is ZipException && e.message?.contains("encrypted", true) == true) "الأرشيف محمي بكلمة مرور (غير مدعوم)"
         else "الأرشيف تالف أو غير قابل للقراءة: ${e.message}"
@@ -30,10 +53,10 @@ object ZipLab {
     fun list(input: InputStream): Listing {
         val items = ArrayList<ZipItem>(); var unsafe = 0; var error: String? = null
         try {
-            ZipInputStream(input).use { z ->
+            ZipInputStream(input, Charsets.ISO_8859_1).use { z ->
                 while (true) {
                     val e = z.nextEntry ?: break
-                    val n = safeName(e.name)
+                    val n = safeName(fixName(e.name))
                     if (n == null) { unsafe++; continue }
                     var size = e.size
                     if (size < 0 && !e.isDirectory) { size = 0; val b = ByteArray(32 * 1024); while (true) { val r = z.read(b); if (r < 0) break; size += r } }
@@ -47,12 +70,12 @@ object ZipLab {
     /** Calls [action] for every safe file entry. Throws ZipException/IOException on corrupt or encrypted data. Returns unsafe-skipped count. */
     fun forEachFile(input: InputStream, action: (name: String, stream: InputStream) -> Unit): Int {
         var unsafe = 0
-        ZipInputStream(input).use { z ->
+        ZipInputStream(input, Charsets.ISO_8859_1).use { z ->
             val shield = object : FilterInputStream(z) { override fun close() {} }
             while (true) {
                 val e = z.nextEntry ?: break
                 if (e.isDirectory) continue
-                val n = safeName(e.name)
+                val n = safeName(fixName(e.name))
                 if (n == null) { unsafe++; continue }
                 action(n, shield)
             }

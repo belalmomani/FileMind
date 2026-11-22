@@ -36,6 +36,7 @@ sealed interface Screen {
     data object Compare : Screen
     data object Browser : Screen
     data object Explorer : Screen
+    data object WhatsApp : Screen
     data object Trash : Screen
     data object Wall : Screen
     data object TimeMachine : Screen
@@ -89,7 +90,7 @@ class MainActivity : ComponentActivity() {
                                 },
                                 openQuery = { text, f -> push(Screen.Files("ASK_$text", "نتيجة: $text", null, f)) },
                                 openFolders = { push(Screen.Folders) }, openTrash = { push(Screen.Trash) }, openOps = { push(Screen.Ops) }, openSettings = { push(Screen.Settings) },
-                                openStorage = { push(Screen.Storage) }, openOrganizer = { push(Screen.Organizer) }, openDuplicates = { push(Screen.Duplicates) }, openArchives = { push(Screen.Archives) }, openTimeline = { push(Screen.Timeline) }, openCompare = { push(Screen.Compare) }, openBrowser = { push(Screen.Browser) }, openExplorer = { push(Screen.Explorer) })
+                                openStorage = { push(Screen.Storage) }, openOrganizer = { push(Screen.Organizer) }, openDuplicates = { push(Screen.Duplicates) }, openArchives = { push(Screen.Archives) }, openTimeline = { push(Screen.Timeline) }, openCompare = { push(Screen.Compare) }, openBrowser = { push(Screen.Browser) }, openExplorer = { push(Screen.Explorer) }, openWhatsApp = { push(Screen.WhatsApp) })
                             Screen.Folders -> FoldersScreen(vm, onOpen = { p -> push(Screen.Files("FOLDER_$p", p, null, FileFilter(folderContains = p), p)) }, onBack = ::pop)
                             Screen.Ops -> OperationsScreen(vm, ::pop)
                             Screen.Settings -> SettingsScreen(vm, mode, ::pop)
@@ -100,6 +101,7 @@ class MainActivity : ComponentActivity() {
                             Screen.Compare -> CompareScreen(vm, ::pop)
                             Screen.Browser -> BrowserScreen(vm, ::pop)
                             Screen.Explorer -> ExplorerScreen(vm, ::pop)
+                            Screen.WhatsApp -> WhatsAppScreen(vm, openCustom = { t, pred -> push(Screen.Files("WA_$t", t, null, null, custom = pred)) }, onBack = ::pop)
                             Screen.Trash -> TrashScreen(vm, ::pop)
                             Screen.Wall -> PhotoWallScreen(vm, ::pop)
                             Screen.TimeMachine -> PhotoTimeMachineScreen(vm, ::pop)

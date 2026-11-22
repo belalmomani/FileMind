@@ -48,7 +48,7 @@ private fun mediaPermissions(): Array<String> =
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HomeScreen(vm: AppViewModel, openCategory: (Category) -> Unit, openQuery: (String, FileFilter) -> Unit, openFolders: () -> Unit, openTrash: () -> Unit, openOps: () -> Unit, openSettings: () -> Unit, openStorage: () -> Unit, openOrganizer: () -> Unit, openDuplicates: () -> Unit, openArchives: () -> Unit, openTimeline: () -> Unit, openCompare: () -> Unit, openBrowser: () -> Unit, openExplorer: () -> Unit = {}) {
+fun HomeScreen(vm: AppViewModel, openCategory: (Category) -> Unit, openQuery: (String, FileFilter) -> Unit, openFolders: () -> Unit, openTrash: () -> Unit, openOps: () -> Unit, openSettings: () -> Unit, openStorage: () -> Unit, openOrganizer: () -> Unit, openDuplicates: () -> Unit, openArchives: () -> Unit, openTimeline: () -> Unit, openCompare: () -> Unit, openBrowser: () -> Unit, openExplorer: () -> Unit = {}, openWhatsApp: () -> Unit = {}) {
     val ctx = LocalContext.current
     val files by vm.files.collectAsState()
     val scanning by vm.scanning.collectAsState()
@@ -255,6 +255,31 @@ fun HomeScreen(vm: AppViewModel, openCategory: (Category) -> Unit, openQuery: (S
         } }
         val emptyTree = remember { FolderTree.build(emptyList()) }
         val folderTree by produceState(emptyTree, files) { value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { FolderTree.build(files) } }
+        val forecast by vm.storageForecast.collectAsState()
+        forecast?.let { f ->
+            val tops = folderTree.children.values.sortedByDescending { it.totalSize }.take(4)
+            Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("📈 توقّع الذاكرة", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    when {
+                        f.daysToFull == null -> "استهلاكك مستقر؛ لا خطر على المدى القريب."
+                        f.daysToFull > 365 -> "بمعدلك الحالي لن تمتلئ ذاكرتك قبل أكثر من سنة."
+                        else -> "بهذا المعدل (~${fmtSize(f.bytesPerDay)} يومياً) ستمتلئ ذاكرتك خلال ~${f.daysToFull} يوماً."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                if (tops.isNotEmpty()) Text("من أكل مساحتي؟ " + tops.joinToString(" · ") { "${it.name} (${fmtSize(it.totalSize)})" }, style = MaterialTheme.typography.bodySmall)
+            } }
+        }
+        val whatsApp by produceState<WhatsAppCleaner.Result?>(null, files) {
+            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { WhatsAppCleaner.analyze(files, System.currentTimeMillis(), 6) }
+        }
+        whatsApp?.takeIf { it.bytes > 0 }?.let { w ->
+            Card(Modifier.fillMaxWidth().clickable { openWhatsApp() }) { Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("💬 واتساب يستهلك ${fmtSize(w.bytes)}", style = MaterialTheme.typography.titleSmall)
+                Text("اضغط لمراجعة القديم وما أرسلته وتحرير المساحة — لا يُحذف شيء دون تأكيدك.", style = MaterialTheme.typography.bodySmall)
+            } }
+        }
         val usedNodes = remember(mostUsed, folderTree) { mostUsed.mapNotNull { u -> FolderTree.find(folderTree, u.path)?.let { u to it } } }
         if (usedNodes.isNotEmpty()) {
             Text("الأكثر استخداماً (المجلدات)", style = MaterialTheme.typography.titleMedium)

@@ -103,6 +103,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun scanOnce() {
         scanning.value = true
+        recordStorage()
         val (all, failed, empties) = withContext(Dispatchers.IO) {
             val cr = getApplication<Application>().contentResolver
             val acc = ArrayList<FileEntry>(); val fail = ArrayList<String>()
@@ -394,6 +395,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val openRequest = MutableStateFlow<OpenRequest?>(null)
     val viewerImage = MutableStateFlow<OpenRequest?>(null)
     val viewerVideo = MutableStateFlow<OpenRequest?>(null)
+    val storageForecast = MutableStateFlow<StorageForecast.Result?>(null)
+
+    /** Notes today's used storage (one point per day) and refreshes the forecast. Failures are ignored: this is only a hint. */
+    private suspend fun recordStorage() {
+        try {
+            val st = android.os.StatFs(android.os.Environment.getExternalStorageDirectory().path)
+            val free = st.availableBytes; val used = st.blockCountLong * st.blockSizeLong - free
+            val tz = java.util.TimeZone.getDefault(); val now = System.currentTimeMillis()
+            val day = ((now + tz.getOffset(now)) / 86_400_000L).toInt()
+            val pts = StorageForecast.record(StorageForecast.parse(settings.storageHistory.first()), day, used)
+            settings.setStorageHistory(StorageForecast.encode(pts))
+            storageForecast.value = StorageForecast.forecast(pts, free)
+        } catch (e: Exception) { }
+    }
 
     private fun displayNameOf(path: String): String? = runCatching {
         getApplication<Application>().contentResolver.query(Uri.parse(path), arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
