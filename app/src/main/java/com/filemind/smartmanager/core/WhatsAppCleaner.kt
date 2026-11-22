@@ -19,8 +19,11 @@ object WhatsAppCleaner {
         val p = e.parent
         if (!p.contains("whatsapp", ignoreCase = true)) return null
         val segs = p.replace('\\', '/').replace(':', '/').split('/').filter { it.isNotEmpty() }
-        val m = segs.indexOfFirst { it.equals("Media", ignoreCase = true) }
-        if (m < 1 || segs.none { it.equals("WhatsApp", true) || it.equals("WhatsApp Business", true) }) return null
+        // The Media folder must come right after the app folder. Searching for "Media" alone is wrong: the path
+        // Android/media/com.whatsapp/... already contains a "media" segment (this made every file land in a bogus group).
+        val w = segs.indexOfFirst { it.equals("WhatsApp", ignoreCase = true) || it.equals("WhatsApp Business", ignoreCase = true) }
+        if (w < 0 || !segs.getOrNull(w + 1).equals("Media", ignoreCase = true)) return null
+        val m = w + 1
         val sub = segs.getOrNull(m + 1) ?: return null
         val key = sub.lowercase().removePrefix("whatsapp ").removePrefix("business ").trim()
         return Info(key, segs.getOrNull(m + 2).equals("Sent", ignoreCase = true))
