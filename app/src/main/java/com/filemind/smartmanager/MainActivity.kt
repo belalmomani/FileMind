@@ -67,6 +67,14 @@ class MainActivity : ComponentActivity() {
             fun push(s: Screen) { stack.add(s) }
             fun pop() { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
             BackHandler(stack.size > 1) { pop() }
+            val needAllFiles by vm.needAllFilesForDelete.collectAsState()
+            if (needAllFiles) AlertDialog(
+                onDismissRequest = { vm.needAllFilesForDelete.value = false },
+                title = { Text("لحذف هذا الملف") },
+                text = { Text("يمنع أندرويد التطبيقات من حذف هذا النوع من الملفات (فيديو MKV أو مستند أو غيره) إلا بإذن «الوصول إلى كل الملفات». فعّله مرة واحدة فيعمل الحذف في كل أنحاء التطبيق دون إضافة مجلدات، ثم أعد المحاولة.") },
+                confirmButton = { TextButton({ vm.needAllFilesForDelete.value = false; openAllFilesSettings(this@MainActivity) }) { Text("فتح الإعدادات") } },
+                dismissButton = { TextButton({ vm.needAllFilesForDelete.value = false }) { Text("لاحقاً") } },
+            )
             var lastStackSize by remember { mutableStateOf(1) }
             LaunchedEffect(stack.size) {
                 // Natural pause: the user just finished with a screen and is back at the home screen.

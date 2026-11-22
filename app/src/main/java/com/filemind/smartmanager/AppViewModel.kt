@@ -396,6 +396,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val viewerImage = MutableStateFlow<OpenRequest?>(null)
     val viewerVideo = MutableStateFlow<OpenRequest?>(null)
     val storageForecast = MutableStateFlow<StorageForecast.Result?>(null)
+    /** Set when a delete failed only because Android forbids it without "all files access"; MainActivity then offers to open that setting. */
+    val needAllFilesForDelete = MutableStateFlow(false)
 
     /** Notes today's used storage (one point per day) and refreshes the forecast. Failures are ignored: this is only a hint. */
     private suspend fun recordStorage() {
@@ -571,12 +573,28 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
             } finally { kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { TrashStore.flush(cr, session) } }
         }
+        var leftover: List<FileEntry> = left
+        var fileTrashed = 0
+        if (hasAllFiles() && left.isNotEmpty()) {
+            val still = ArrayList<FileEntry>()
+            withContext(Dispatchers.IO) {
+                for (e in left) {
+                    val real = realPath(cr, e)
+                    val root = real?.let { fileTrashRootFor(java.io.File(it)) }
+                    if (real == null || root == null) { still += e; continue }   // cannot be trashed: continue with the permanent flow
+                    val ok = FileTrash.trash(root, java.io.File(real), System.currentTimeMillis())
+                    if (ok) { moved++; fileTrashed++; runCatching { android.media.MediaScannerConnection.scanFile(getApplication(), arrayOf(real), null, null) } } else failed++
+                    logOp("سلة", e.name, "", e.path, "", ok, if (!ok) "تعذر النقل إلى السلة (لم يُحذف شيء)" else null)
+                }
+            }
+            leftover = still
+        }
         if (moved > 0) rescan()
         val parts = ArrayList<String>()
-        if (moved > 0) parts += "نُقل $moved ملف إلى السلة (تُحذف نهائياً بعد $days يوماً)"
+        if (moved > 0) parts += "نُقل $moved ملف إلى السلة (تُحذف نهائياً بعد $days يوماً)" + (if (fileTrashed > 0) " — ما نُقل من خارج المجلدات الممنوحة تجده في «الذاكرة ← 🗑️»" else "")
         if (failed > 0) parts += "تعذر نقل $failed ملف إلى السلة فبقي كما هو"
         if (parts.isNotEmpty()) message.value = parts.joinToString("، ")
-        onLeft(left)
+        onLeft(leftover)
     }
 
     /** Splits MediaStore entries into (deletable through the system confirmation, everything else). Below Android 11 all go the old way. */
@@ -607,6 +625,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun buildDeleteRequest(entries: List<FileEntry>): android.content.IntentSender? {
         if (android.os.Build.VERSION.SDK_INT < 30) return null
+        if (hasAllFiles()) { deleteViaGrantedFolders(entries); return null }   // direct delete; the app already confirmed with the user
         val cr = getApplication<Application>().contentResolver
         return try {
             android.provider.MediaStore.createDeleteRequest(cr, entries.map { typedMediaUri(cr, Uri.parse(it.path)) }).intentSender
@@ -619,9 +638,36 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Real file path of an index entry: the file: path itself, or the _data column of its MediaStore row. */
+    private fun realPath(cr: android.content.ContentResolver, e: FileEntry): String? {
+        if (e.path.startsWith("file:")) return Uri.parse(e.path).path
+        return runCatching {
+            cr.query(Uri.parse(e.path), arrayOf(android.provider.MediaStore.MediaColumns.DATA), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+        }.getOrNull()
+    }
+
+    /** Deletes the file itself (needs all-files access), then refreshes its MediaStore row; falls back to deleting the MediaStore row. */
+    private fun directDelete(cr: android.content.ContentResolver, e: FileEntry): Boolean {
+        val real = realPath(cr, e)
+        if (real != null) {
+            val gone = runCatching { val f = java.io.File(real); !f.exists() || f.delete() }.getOrDefault(false)
+            if (gone) { runCatching { android.media.MediaScannerConnection.scanFile(getApplication(), arrayOf(real), null, null) }; return true }
+        }
+        if (e.path.startsWith("file:")) return false
+        return runCatching { cr.delete(Uri.parse(e.path), null, null) > 0 }.getOrDefault(false)
+    }
+
+    /** The recycle bin of the volume that holds [f] (inside the app's own external dir, so moving is a rename, not a copy). */
+    private fun fileTrashRootFor(f: java.io.File): java.io.File? =
+        getApplication<Application>().getExternalFilesDirs("trash").filterNotNull().firstOrNull { d ->
+            val vol = d.path.substringBefore("/Android/data/")
+            f.path.startsWith("$vol/") && !f.path.contains("/Android/data/")
+        }
+
     /** Deletes files found by the real-storage walk (file: URIs). Needs "all files access"; failures are reported, never silent. */
     fun deleteLocal(entries: List<FileEntry>) {
-        val ok = entries.filter { runCatching { java.io.File(Uri.parse(it.path).path!!).delete() }.getOrDefault(false) }
+        val cr = getApplication<Application>().contentResolver
+        val ok = entries.filter { directDelete(cr, it) }
         if (ok.isNotEmpty()) logDelete(ok, true)
         val bad = entries - ok.toSet()
         if (bad.isNotEmpty()) {
@@ -636,7 +682,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // With "all files access" the system lets us delete any file directly.
         var remaining = entries
         if (hasAllFiles()) {
-            val direct = entries.filter { e -> runCatching { if (e.path.startsWith("file:")) java.io.File(Uri.parse(e.path).path!!).delete() else cr.delete(Uri.parse(e.path), null, null) > 0 }.getOrDefault(false) }
+            val direct = entries.filter { e -> directDelete(cr, e) }
             if (direct.isNotEmpty()) logDelete(direct, true)
             remaining = entries - direct.toSet()
         }
@@ -644,8 +690,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val left = remaining - done.toSet()
         if (done.isNotEmpty()) logDelete(done, true)
         if (left.isNotEmpty()) {
-            logDelete(left, false, "لا يوجد مجلد ممنوح يغطي مسار الملف")
-            message.value = "تعذر حذف ${left.size} ملف ليس صورة أو فيديو أو صوتاً: أضف مجلده (مثل Download/Film) من «إضافة مجلد» ثم أعد المحاولة"
+            if (!hasAllFiles()) {
+                logDelete(left, false, "يحتاج إذن الوصول إلى كل الملفات")
+                message.value = "تعذر حذف ${left.size} ملف: يمنع النظام حذف هذا النوع من الملفات إلا بإذن «الوصول إلى كل الملفات»"
+                needAllFilesForDelete.value = true
+            } else {
+                logDelete(left, false, "رفض النظام الحذف رغم الإذن (الملف قيد الاستخدام أو للقراءة فقط)")
+                message.value = "تعذر حذف ${left.size} ملف رغم الإذن؛ قد يكون قيد الاستخدام أو محمياً"
+            }
         }
     }
 
