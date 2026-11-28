@@ -17,6 +17,10 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Private vault: fingerprint / device-lock prompt (framework BiometricPrompt). -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <!-- Advertising ID, used only by the ad SDK to show ads (declared in Play Console > App content > Advertising ID). -->
+    <uses-permission android:name="com.google.android.gms.permission.AD_ID" />
     <!-- OPTIONAL "all files access": only used after the user taps the enable button; the app works (with a limited view) without it. See docs/PERMISSIONS.md. -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:ignore="ScopedStorage" />
 
@@ -40,6 +44,8 @@
         <meta-data android:name="firebase_crashlytics_collection_enabled" android:value="false" />
         <service android:name="androidx.work.impl.foreground.SystemForegroundService"
             android:foregroundServiceType="dataSync" tools:node="merge" />
+        <!-- Computer transfer (web server on the local network / USB tethering), runs only after the user taps Start; has a permanent notification with a Stop button. -->
+        <service android:name=".data.TransferService" android:exported="false" android:foregroundServiceType="dataSync" />
         <!-- Rotation / window resize must not recreate the activity: navigation stack and search text live in plain remember{} state. -->
         <activity android:name=".MainActivity" android:exported="true"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode">

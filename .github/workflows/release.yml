@@ -49,6 +49,15 @@ jobs:
           APK=$(ls app/build/outputs/apk/release/*.apk | head -1)
           echo "APK: $APK"
           keytool -printcert -jarfile "$APK" | grep -E "SHA1|SHA256" || true
+      - name: Check native libraries and 16 KB page-size alignment (Google Play requirement for apps targeting Android 15+)
+        run: |
+          APK=$(ls app/build/outputs/apk/release/*.apk | head -1)
+          echo "--- native libraries inside the APK (none = nothing to align):"
+          unzip -l "$APK" | grep -E '\.so$' || echo "none"
+          ZA=$(ls "$ANDROID_HOME"/build-tools/*/zipalign 2>/dev/null | sort -V | tail -1)
+          if [ -n "$ZA" ]; then
+            "$ZA" -c -P 16 -v 4 "$APK" > /tmp/zipalign.txt 2>&1 && echo "zipalign 16 KB: OK" || { tail -15 /tmp/zipalign.txt; echo "::warning::APK is not 16 KB aligned (only matters if it contains .so files)"; }
+          fi
       - name: Remove secrets from runner
         if: always()
         run: rm -f release.jks keystore.properties

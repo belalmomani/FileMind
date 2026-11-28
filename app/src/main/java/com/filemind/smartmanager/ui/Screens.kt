@@ -37,6 +37,7 @@ import androidx.core.content.ContextCompat
 import com.filemind.smartmanager.AppViewModel
 import com.filemind.smartmanager.BuildConfig
 import com.filemind.smartmanager.ads.AdsManager
+import com.filemind.smartmanager.AppLinks
 import com.filemind.smartmanager.core.SmartSuggestions
 import com.filemind.smartmanager.core.*
 import com.filemind.smartmanager.data.ThemeMode
@@ -48,7 +49,8 @@ private fun mediaPermissions(): Array<String> =
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HomeScreen(vm: AppViewModel, openCategory: (Category) -> Unit, openQuery: (String, FileFilter) -> Unit, openFolders: () -> Unit, openTrash: () -> Unit, openOps: () -> Unit, openSettings: () -> Unit, openStorage: () -> Unit, openOrganizer: () -> Unit, openDuplicates: () -> Unit, openArchives: () -> Unit, openTimeline: () -> Unit, openCompare: () -> Unit, openBrowser: () -> Unit, openExplorer: () -> Unit = {}, openWhatsApp: () -> Unit = {}) {
+fun HomeScreen(vm: AppViewModel, openCategory: (Category) -> Unit, openQuery: (String, FileFilter) -> Unit, openFolders: () -> Unit, openTrash: () -> Unit, openOps: () -> Unit, openSettings: () -> Unit, openStorage: () -> Unit, openOrganizer: () -> Unit, openDuplicates: () -> Unit, openArchives: () -> Unit, openTimeline: () -> Unit, openCompare: () -> Unit, openBrowser: () -> Unit, openExplorer: () -> Unit = {}, openWhatsApp: () -> Unit = {},
+    openVault: () -> Unit = {}, openPhotoClean: () -> Unit = {}, openTransfer: () -> Unit = {}) {
     val ctx = LocalContext.current
     val files by vm.files.collectAsState()
     val scanning by vm.scanning.collectAsState()
@@ -290,6 +292,9 @@ fun HomeScreen(vm: AppViewModel, openCategory: (Category) -> Unit, openQuery: (S
         HomeIconGrid(listOf(
             HomeEntry("الذاكرة", "📱", Color(0xFF81C784), Color(0xFF388E3C), openExplorer),
                 HomeEntry("المتصفح", "📂", Color(0xFFFFB74D), Color(0xFFFB8C00), openBrowser),
+                HomeEntry("الخزنة", "🔒", Color(0xFFB39DDB), Color(0xFF7E57C2), openVault),
+                HomeEntry("تنظيف الصور", "🖼️", Color(0xFF4DD0E1), Color(0xFF00ACC1), openPhotoClean),
+                HomeEntry("للكمبيوتر", "💻", Color(0xFF90A4AE), Color(0xFF546E7A), openTransfer),
             HomeEntry("المجلدات", "🗂️", Color(0xFF4DB6AC), Color(0xFF00897B), openFolders),
             HomeEntry("التخزين", "📊", Color(0xFF4FC3F7), Color(0xFF0288D1), openStorage),
             HomeEntry("التنظيم", "✨", Color(0xFFBA68C8), Color(0xFF8E24AA), openOrganizer),
@@ -633,6 +638,9 @@ fun SettingsScreen(vm: AppViewModel, mode: ThemeMode, onBack: () -> Unit) {
             Text("معطّل افتراضياً. عند تفعيله تُرسل عند حدوث عطل معلومات تقنية فقط (نوع الجهاز والنظام وسجل العطل ومعرّف تثبيت)، دون أسماء ملفاتك أو محتوياتها.", style = MaterialTheme.typography.bodySmall)
             Text("حالة Start.io: " + if (AdsManager.isConfigured) "مهيّأ" else "غير مهيّأ (أضف startio.appId في local.properties)")
             Text("الإصدار ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+            val linkCtx = androidx.compose.ui.platform.LocalContext.current
+            TextButton({ runCatching { linkCtx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(AppLinks.PRIVACY_URL))) } }) { Text("سياسة الخصوصية") }
+            TextButton({ runCatching { linkCtx.startActivity(android.content.Intent(android.content.Intent.ACTION_SENDTO, android.net.Uri.parse("mailto:" + AppLinks.SUPPORT_EMAIL))) } }) { Text("مراسلة المطوّر") }
             TextButton({ showLicenses = true }) { Text("تراخيص المكتبات المستخدمة") }
             if (showLicenses) AlertDialog(
                 onDismissRequest = { showLicenses = false },

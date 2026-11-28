@@ -13,6 +13,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -40,6 +43,9 @@ sealed interface Screen {
     data object Browser : Screen
     data object Explorer : Screen
     data object WhatsApp : Screen
+    data object Vault : Screen
+    data object PhotoClean : Screen
+    data object Transfer : Screen
     data object Trash : Screen
     data object Wall : Screen
     data object TimeMachine : Screen
@@ -59,6 +65,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         LocalCrashLog.install(this)
+        runCatching { java.io.File(cacheDir, "vault_tmp").deleteRecursively() }   // decrypted vault previews never survive an app start
         AdsManager.init(this)
         AdsManager.appStartMs = System.currentTimeMillis()
         setContent {
@@ -66,7 +73,13 @@ class MainActivity : ComponentActivity() {
             val conflict by vm.conflict.collectAsState()
             val opRunning by vm.opProgress.collectAsState()
             var crashText by remember { mutableStateOf(LocalCrashLog.read(this@MainActivity)) }
-            val stack = remember { mutableStateListOf<Screen>(Screen.Home) }
+            // The stack is saved as strings (see ScreenCodec) so it survives the system killing the app in the background.
+            val stack = rememberSaveable(
+                saver = Saver<SnapshotStateList<Screen>, List<String>>(
+                    save = { l -> l.mapNotNull { ScreenCodec.encode(it) } },
+                    restore = { saved -> mutableStateListOf<Screen>(Screen.Home).also { l -> saved.mapNotNull { ScreenCodec.decode(it) }.filter { it != Screen.Home }.forEach { l.add(it) } } },
+                )
+            ) { mutableStateListOf<Screen>(Screen.Home) }
             fun push(s: Screen) { stack.add(s) }
             fun pop() { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
             BackHandler(stack.size > 1) { pop() }
@@ -79,9 +92,12 @@ class MainActivity : ComponentActivity() {
                 dismissButton = { TextButton({ vm.needAllFilesForDelete.value = false }) { Text("لاحقاً") } },
             )
             var lastStackSize by remember { mutableStateOf(1) }
+            var enteredAt by remember { mutableStateOf(System.currentTimeMillis()) }
             LaunchedEffect(stack.size) {
-                // Natural pause: the user just finished with a screen and is back at the home screen.
-                if (stack.size == 1 && lastStackSize > 1) vm.maybeShowAd(this@MainActivity)
+                // Natural pause: the user used a screen for a while and is now back at the home screen (never after a quick back-press).
+                val now = System.currentTimeMillis()
+                if (stack.size == 1 && lastStackSize > 1) vm.maybeShowAd(this@MainActivity, now - enteredAt)
+                if (stack.size > lastStackSize) enteredAt = now
                 lastStackSize = stack.size
             }
 
@@ -101,7 +117,8 @@ class MainActivity : ComponentActivity() {
                                 },
                                 openQuery = { text, f -> push(Screen.Files("ASK_$text", "نتيجة: $text", null, f)) },
                                 openFolders = { push(Screen.Folders) }, openTrash = { push(Screen.Trash) }, openOps = { push(Screen.Ops) }, openSettings = { push(Screen.Settings) },
-                                openStorage = { push(Screen.Storage) }, openOrganizer = { push(Screen.Organizer) }, openDuplicates = { push(Screen.Duplicates) }, openArchives = { push(Screen.Archives) }, openTimeline = { push(Screen.Timeline) }, openCompare = { push(Screen.Compare) }, openBrowser = { push(Screen.Browser) }, openExplorer = { push(Screen.Explorer) }, openWhatsApp = { push(Screen.WhatsApp) })
+                                openStorage = { push(Screen.Storage) }, openOrganizer = { push(Screen.Organizer) }, openDuplicates = { push(Screen.Duplicates) }, openArchives = { push(Screen.Archives) }, openTimeline = { push(Screen.Timeline) }, openCompare = { push(Screen.Compare) }, openBrowser = { push(Screen.Browser) }, openExplorer = { push(Screen.Explorer) }, openWhatsApp = { push(Screen.WhatsApp) },
+                                openVault = { push(Screen.Vault) }, openPhotoClean = { push(Screen.PhotoClean) }, openTransfer = { push(Screen.Transfer) })
                             Screen.Folders -> FoldersScreen(vm, onOpen = { p -> push(Screen.Files("FOLDER_$p", p, null, FileFilter(folderContains = p), p)) }, onBack = ::pop)
                             Screen.Ops -> OperationsScreen(vm, ::pop)
                             Screen.Settings -> SettingsScreen(vm, mode, ::pop)
@@ -112,6 +129,10 @@ class MainActivity : ComponentActivity() {
                             Screen.Compare -> CompareScreen(vm, ::pop)
                             Screen.Browser -> BrowserScreen(vm, ::pop)
                             Screen.Explorer -> ExplorerScreen(vm, ::pop)
+                            Screen.Vault -> VaultScreen(vm, ::pop)
+                            Screen.PhotoClean -> PhotoCleanerScreen(vm, openDuplicates = { push(Screen.Duplicates) }, openSimilar = { push(Screen.Similar) },
+                                openCustom = { t, pred -> push(Screen.Files("PC_$t", t, null, null, custom = pred)) }, onBack = ::pop)
+                            Screen.Transfer -> TransferScreen(::pop)
                             Screen.WhatsApp -> WhatsAppScreen(vm, openCustom = { t, pred -> push(Screen.Files("WA_$t", t, null, null, custom = pred)) }, onBack = ::pop)
                             Screen.Trash -> TrashScreen(vm, ::pop)
                             Screen.Wall -> PhotoWallScreen(vm, ::pop)

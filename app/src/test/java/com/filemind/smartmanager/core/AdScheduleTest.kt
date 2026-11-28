@@ -40,6 +40,10 @@ class AdScheduleTest {
         assertTrue(AdSchedule.canShow(at(21, 8), z, s))
     }
 
+    @Test fun safetyConstantsStayConservative() {
+        assertTrue(AdSchedule.MAX_PER_DAY <= 3); assertTrue(AdSchedule.MIN_SESSION_MS >= 60_000L); assertTrue(AdSchedule.MIN_DWELL_MS >= 10_000L)
+    }
+
     @Test fun encodeParseRoundTripAndGarbage() {
         val s = AdSchedule.State(20261120, 5, 123456789L)
         assertEquals(s, AdSchedule.parse(AdSchedule.encode(s)))

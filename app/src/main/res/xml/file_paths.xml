@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
     <external-path name="storage" path="." />
+    <!-- Vault: files decrypted only for viewing; wiped when the vault screen is left and at every app start. -->
+    <cache-path name="vault_tmp" path="vault_tmp/" />
 </paths>

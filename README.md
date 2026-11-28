@@ -34,3 +34,6 @@ Start.io (إعلانات) · Firebase Crashlytics (اختياري) · Commons Co
 
 ## الترخيص
 جميع الحقوق محفوظة (ملف `LICENSE`). مكتبات الطرف الثالث لها تراخيصها في `docs/THIRD_PARTY.md`.
+
+## النشر على Google Play
+دليل خطوة بخطوة: [`docs/PLAY_CHECKLIST.md`](docs/PLAY_CHECKLIST.md) — والنصوص الجاهزة للنسخ (صفحة المتجر، Data safety، تصاريح الأذونات، فيديوهات العرض) في [`docs/store/`](docs/store/). سياسة الخصوصية: https://belalmomani.github.io/FileMind/

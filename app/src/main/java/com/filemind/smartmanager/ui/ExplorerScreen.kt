@@ -32,6 +32,7 @@ import androidx.lifecycle.LifecycleOwner
 import com.filemind.smartmanager.AppViewModel
 import com.filemind.smartmanager.ads.AdsManager
 import com.filemind.smartmanager.core.*
+import com.filemind.smartmanager.data.VaultManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -174,6 +175,7 @@ fun ExplorerScreen(vm: AppViewModel, onBack: () -> Unit) {
                     TextButton({ textInput = sel[0].name; dialog = "rename" }) { Text("تسمية") }
                     TextButton({ dialog = "info" }) { Text("معلومات") }
                 }
+                if (sel.any { it.isFile }) TextButton({ dialog = "vault" }) { Text("🔒 خزنة") }
                 TextButton({ dialog = "delete" }) { Text("حذف", color = MaterialTheme.colorScheme.error) }
             } }
             else if (clip.isNotEmpty() && path != null) BottomAppBar { Row(verticalAlignment = Alignment.CenterVertically) {
@@ -280,6 +282,32 @@ fun ExplorerScreen(vm: AppViewModel, onBack: () -> Unit) {
                 (if (sel.any { it.isDirectory }) "\nالمجلدات تُحذف بكل محتوياتها." else "")
         ) },
         confirmButton = { TextButton({ val list = sel.toList(); dialog = ""; doDelete(list) }) { Text(if (trashDays > 0) "نقل إلى السلة" else "حذف نهائي", color = MaterialTheme.colorScheme.error) } },
+        dismissButton = { TextButton({ dialog = "" }) { Text("إلغاء") } },
+    )
+    if (dialog == "vault" && sel.any { it.isFile }) AlertDialog(
+        onDismissRequest = { dialog = "" }, title = { Text("نقل ${sel.count { it.isFile }} ملف إلى الخزنة؟") },
+        text = { Text("تُشفَّر الملفات داخل التطبيق ثم يُحذف الأصل بعد التحقق من سلامة النسخة المشفّرة. المجلدات تُتجاهل. لا تُفتح إلا ببصمتك من «الخزنة».") },
+        confirmButton = { TextButton({
+            val list = sel.filter { it.isFile }; dialog = ""
+            scope.launch {
+                busy = "جارٍ التشفير…"; AdsManager.fileOperationInProgress = true
+                var ok = 0; var fail = 0; var kept = 0
+                try {
+                    withContext(Dispatchers.IO) {
+                        val store = VaultManager.get(ctx)
+                        for (f in list) {
+                            try {
+                                f.inputStream().use { store.add(f.name, f.path, it, System.currentTimeMillis()) }
+                                ok++
+                                if (!runCatching { java.nio.file.Files.deleteIfExists(f.toPath()) }.isSuccess) kept++
+                            } catch (e: Exception) { fail++ }
+                        }
+                    }
+                } finally { AdsManager.fileOperationInProgress = false; busy = null }
+                vm.message.value = "أُضيف $ok إلى الخزنة" + (if (fail > 0) " وفشل $fail" else "") + (if (kept > 0) " — تعذر حذف الأصل لـ $kept" else "")
+                selected.clear(); reload++; vm.rescan()
+            }
+        }) { Text("نقل إلى الخزنة") } },
         dismissButton = { TextButton({ dialog = "" }) { Text("إلغاء") } },
     )
     if (dialog == "trash") AlertDialog(

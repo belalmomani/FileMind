@@ -13,6 +13,8 @@ object AdSchedule {
     const val MIN_GAP_MS = 3L * 60 * 60 * 1000
     /** Never ambush the user right after launch. */
     const val MIN_SESSION_MS = 60_000L
+    /** The user must have spent at least this long on the screen they are leaving; a quick back-press never triggers an ad. */
+    const val MIN_DWELL_MS = 10_000L
 
     data class State(val day: Int = 0, val mask: Int = 0, val lastMs: Long = 0L)
 
