@@ -129,7 +129,7 @@ fun HomeScreen(vm: AppViewModel, openCategory: (Category) -> Unit, openQuery: (S
             else "لم أفهم «$text». وضّح النوع أو الحجم أو السنة."
         }
     }
-    LaunchedEffect(Unit) { vm.rescan() }
+    LaunchedEffect(Unit) { vm.rescanIfStale() }
 
     val counts = remember(files, reviewMonths) { Category.entries.associateWith { c ->
         if (c == Category.STALE) files.count { it.modifiedMs != null && now - it.modifiedMs > reviewMonths * 30L * DAY_MS } else files.count { c.test(it, now) }
@@ -233,7 +233,7 @@ fun HomeScreen(vm: AppViewModel, openCategory: (Category) -> Unit, openQuery: (S
                 dismissButton = { TextButton({ confirmRecent = null }) { Text("إلغاء") } },
             )
         }
-        val recentFiles = remember(files) { SmartSuggestions.recent(files, 10) }
+        val recentFiles by produceState(emptyList<FileEntry>(), files) { value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { SmartSuggestions.recent(files, 10) } }
         if (recentFiles.isNotEmpty()) {
             Text("آخر الملفات", style = MaterialTheme.typography.titleMedium)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -244,7 +244,7 @@ fun HomeScreen(vm: AppViewModel, openCategory: (Category) -> Unit, openQuery: (S
                 }
             }
         }
-        val smart = remember(files, reviewMonths) { SmartSuggestions.build(files, System.currentTimeMillis(), reviewMonths) }
+        val smart by produceState(SmartSuggestions.Result(emptyList(), 0L), files, reviewMonths) { value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { SmartSuggestions.build(files, System.currentTimeMillis(), reviewMonths) } }
         if (smart.items.isNotEmpty()) Card { Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("💡 اقتراحات ذكية للتنظيف", style = MaterialTheme.typography.titleSmall)
             Text("يمكنك تحرير حتى ${fmtSize(smart.freeableBytes)} بعد المراجعة — لا يُحذف شيء دون تأكيدك.", style = MaterialTheme.typography.bodySmall)
@@ -641,6 +641,10 @@ fun SettingsScreen(vm: AppViewModel, mode: ThemeMode, onBack: () -> Unit) {
             val linkCtx = androidx.compose.ui.platform.LocalContext.current
             TextButton({ runCatching { linkCtx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(AppLinks.PRIVACY_URL))) } }) { Text("سياسة الخصوصية") }
             TextButton({ runCatching { linkCtx.startActivity(android.content.Intent(android.content.Intent.ACTION_SENDTO, android.net.Uri.parse("mailto:" + AppLinks.SUPPORT_EMAIL))) } }) { Text("مراسلة المطوّر") }
+            if (BuildConfig.DEBUG) TextButton({
+                (linkCtx as? android.app.Activity)?.let { AdsManager.showInterstitial(it) }
+                vm.message.value = "طُلب عرض إعلان تجريبي. إن لم يظهر خلال ثوانٍ: تأكد من الإنترنت، ثم أعد المحاولة (أول طلب قد يحتاج تحميل الإعلان)."
+            }) { Text("🧪 إعلان تجريبي الآن (نسخة الاختبار فقط)") }
             TextButton({ showLicenses = true }) { Text("تراخيص المكتبات المستخدمة") }
             if (showLicenses) AlertDialog(
                 onDismissRequest = { showLicenses = false },

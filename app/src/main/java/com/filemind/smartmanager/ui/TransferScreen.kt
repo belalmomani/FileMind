@@ -39,7 +39,7 @@ fun TransferScreen(onBack: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         TextButton(onBack) { Text("رجوع") }
         Text("💻 نقل الملفات للكمبيوتر", style = MaterialTheme.typography.titleLarge)
-        Text("يحوّل هاتفك إلى صفحة ويب تفتحها من متصفح الكمبيوتر: تتصفح ملفات الهاتف، وتنزّل منه، وترفع إليه. يعمل في الخلفية مع إشعار دائم فيه زر «إيقاف». لا يحذف ولا يكتب فوق أي ملف، ولا يصل إلى Android/data.")
+        Text("يحوّل هاتفك إلى صفحة ويب تفتحها من متصفح الكمبيوتر: تتصفح ملفات الهاتف ومجلداته، وتنزّل ملفاً أو مجلداً كاملاً (ZIP) منه، وترفع إليه ملفات أو مجلداً كاملاً بهيكله. يعمل في الخلفية مع إشعار دائم فيه زر «إيقاف». لا يحذف ولا يكتب فوق أي ملف، ولا يصل إلى Android/data.")
 
         if (!granted) {
             Text("يحتاج «الوصول إلى كل الملفات» ليتصفح الكمبيوتر ملفاتك.", color = MaterialTheme.colorScheme.error)

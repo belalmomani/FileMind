@@ -125,12 +125,27 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     val indexTime = settings.indexTime.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
+    private val cacheLoaded = CompletableDeferred<Unit>()
+
     init {
-        // Show the cached index instantly; Home triggers a fresh rescan right away, and the cache is never treated as truth.
+        // Show the cached index instantly; it is refreshed in the background only when it is old (see rescanIfStale), and never treated as truth.
         viewModelScope.launch {
-            val cached = withContext(Dispatchers.IO) { runCatching { db.index().all() }.getOrDefault(emptyList()) }
-            if (cached.isNotEmpty() && files.value.isEmpty()) files.value = cached.map { FileEntry(it.path, it.name, it.size, it.modifiedMs, it.exifDateMs, parent = it.parent) }
+            try {
+                val cached = withContext(Dispatchers.IO) { runCatching { db.index().all() }.getOrDefault(emptyList()) }
+                if (cached.isNotEmpty() && files.value.isEmpty()) files.value = cached.map { FileEntry(it.path, it.name, it.size, it.modifiedMs, it.exifDateMs, parent = it.parent) }
+            } finally { cacheLoaded.complete(Unit) }
         }
+    }
+
+    /**
+     * Home used to rescan the WHOLE storage every time it appeared (each launch and each return from another screen), which kept the CPU, memory and
+     * disk busy for minutes on a big phone. Now the saved index is trusted for [maxAgeMs]; the "Rescan" button and file changes still refresh it.
+     */
+    fun rescanIfStale(maxAgeMs: Long = 15 * 60_000L) = viewModelScope.launch {
+        cacheLoaded.await()
+        val t = settings.indexTime.first()
+        val fresh = t != null && t > 0 && System.currentTimeMillis() - t < maxAgeMs
+        if (files.value.isEmpty() || !fresh) rescan()
     }
 
     fun clearIndexAndRescan() = viewModelScope.launch {
@@ -282,10 +297,31 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun discardOp(id: Long) = viewModelScope.launch { db.pending().deleteItems(id); db.pending().deleteOp(id) }
 
     /** Logs the outcome of a delete performed by the UI layer (MediaStore delete request or SAF delete). */
+    /** A message that is always visible (the in-screen text can be hidden or unchanged); used for results of destructive actions. */
+    private fun toast(text: String) {
+        android.os.Handler(android.os.Looper.getMainLooper()).post { android.widget.Toast.makeText(getApplication(), text, android.widget.Toast.LENGTH_LONG).show() }
+    }
+
+    /** Removes deleted files from the in-memory list and the cached index at once, instead of waiting for a full rescan of the storage. */
+    fun removeFromIndex(entries: List<FileEntry>) {
+        if (entries.isEmpty()) return
+        val gone = entries.mapTo(HashSet()) { it.path }
+        files.value = files.value.filterNot { it.path in gone }
+        viewModelScope.launch(Dispatchers.IO) { runCatching { gone.toList().chunked(500).forEach { db.index().deleteByPaths(it) } } }
+    }
+
     fun logDelete(entries: List<FileEntry>, ok: Boolean, reason: String? = null) = viewModelScope.launch {
         val now = System.currentTimeMillis()
         entries.forEach { e -> db.logs().insert(OperationLog(type = "حذف", timeMs = now, oldName = e.name, newName = "", oldPath = e.path, newPath = "", size = e.size, status = if (ok) "DONE" else "FAILED", reason = reason)) }
-        if (ok) rescan()
+        if (ok) {
+            removeFromIndex(entries)
+            val total = entries.sumOf { it.size }
+            val text = "تم حذف ${entries.size} ملف (" + android.text.format.Formatter.formatFileSize(getApplication(), total) + ")"
+            message.value = text; toast(text)
+        } else {
+            val text = "تعذر حذف ${entries.size} ملف" + (reason?.let { ": " + it.take(180) } ?: "")
+            toast(text)
+        }
     }
 
     // ---- Color explorer: low-resolution color analysis of photos, resumable through an on-disk cache ----
@@ -455,10 +491,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** At most 3 ads per day, one per time window, only when idle (see core/AdSchedule). */
+    private var lastDebugAdMs = 0L
+
     fun maybeShowAd(activity: android.app.Activity, dwellMs: Long = Long.MAX_VALUE) {
         viewModelScope.launch {
             val now = System.currentTimeMillis()
             if (!AdsManager.canShowAds() || opProgress.value != null || conflict.value != null) return@launch
+            if (BuildConfig.DEBUG) {
+                // Test builds only: no daily cap or time windows, so the TEST ad can be checked easily (still needs a real use of a screen, and 2 minutes between ads).
+                if (dwellMs < AdSchedule.MIN_DWELL_MS || now - lastDebugAdMs < 120_000L) return@launch
+                lastDebugAdMs = now
+                AdsManager.showInterstitial(activity)
+                return@launch
+            }
             if (now - AdsManager.appStartMs < AdSchedule.MIN_SESSION_MS) return@launch
             if (dwellMs < AdSchedule.MIN_DWELL_MS) return@launch
             val zone = java.util.TimeZone.getDefault()
@@ -588,6 +633,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val cr = getApplication<Application>().contentResolver
         val rootSet = roots.value
         val left = ArrayList<FileEntry>(); var moved = 0; var failed = 0
+        val movedEntries = ArrayList<FileEntry>(); val trashFailures = ArrayList<String>()
+        toast("جارٍ النقل إلى السلة… (الملفات الكبيرة تحتاج وقتاً)")
         val session = TrashStore.Session()
         withContext(Dispatchers.IO) {
             try {
@@ -595,7 +642,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     val docId = TrashStore.docIdOf(e); val tree = docId?.let { TrashStore.rootFor(rootSet, it) }
                     if (docId == null || tree == null) { left += e; continue }
                     val ok = TrashStore.trash(cr, tree, docId, TrashStore.parentDocId(docId), e.name, e.size, false, session)
-                    if (ok) moved++ else failed++
+                    if (ok) { moved++; movedEntries += e } else failed++
                     logOp("سلة", e.name, "", e.path, "", ok, if (!ok) "تعذر النقل إلى السلة (لم يُحذف شيء)" else null)
                 }
             } finally { kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { TrashStore.flush(cr, session) } }
@@ -609,18 +656,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     val real = realPath(cr, e)
                     val root = real?.let { fileTrashRootFor(java.io.File(it)) }
                     if (real == null || root == null) { still += e; continue }   // cannot be trashed: continue with the permanent flow
-                    val ok = FileTrash.trash(root, java.io.File(real), System.currentTimeMillis())
-                    if (ok) { moved++; fileTrashed++; runCatching { android.media.MediaScannerConnection.scanFile(getApplication(), arrayOf(real), null, null) } } else failed++
-                    logOp("سلة", e.name, "", e.path, "", ok, if (!ok) "تعذر النقل إلى السلة (لم يُحذف شيء)" else null)
+                    val why = FileTrash.trashWithReason(root, java.io.File(real), System.currentTimeMillis())
+                    val ok = why == null
+                    if (ok) { moved++; fileTrashed++; movedEntries += e; runCatching { android.media.MediaScannerConnection.scanFile(getApplication(), arrayOf(real), null, null) } }
+                    else { failed++; trashFailures += why!! }
+                    logOp("سلة", e.name, "", e.path, "", ok, if (!ok) "تعذر النقل إلى السلة (لم يُحذف شيء): $why" else null)
                 }
             }
             leftover = still
         }
-        if (moved > 0) rescan()
+        removeFromIndex(movedEntries)
         val parts = ArrayList<String>()
         if (moved > 0) parts += "نُقل $moved ملف إلى السلة (تُحذف نهائياً بعد $days يوماً)" + (if (fileTrashed > 0) " — ما نُقل من خارج المجلدات الممنوحة تجده في «الذاكرة ← 🗑️»" else "")
-        if (failed > 0) parts += "تعذر نقل $failed ملف إلى السلة فبقي كما هو"
-        if (parts.isNotEmpty()) message.value = parts.joinToString("، ")
+        if (failed > 0) parts += "تعذر نقل $failed ملف إلى السلة فبقي كما هو" + (trashFailures.firstOrNull()?.let { " — السبب: " + it.take(160) } ?: "")
+        if (parts.isNotEmpty()) { message.value = parts.joinToString("، "); toast(parts.joinToString("، ")) }
         onLeft(leftover)
     }
 

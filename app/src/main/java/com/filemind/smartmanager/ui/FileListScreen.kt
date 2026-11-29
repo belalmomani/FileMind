@@ -107,7 +107,8 @@ fun FileListScreen(vm: AppViewModel, title: String, key: String, base: (FileEntr
     }
 
     // Trash first (when on and a granted folder covers the files); whatever is left continues with the old flow.
-    fun performDelete(entries: List<FileEntry>) {
+    fun performDelete(entries: List<FileEntry>, permanent: Boolean = false) {
+        if (permanent) { performDeleteNow(entries); return }   // frees the space at once (the bin keeps a copy and frees nothing)
         vm.deleteWithTrash(entries) { rest -> if (rest.isEmpty()) selected.clear() else performDeleteNow(rest) }
     }
 
@@ -232,9 +233,12 @@ fun FileListScreen(vm: AppViewModel, title: String, key: String, base: (FileEntr
     if (confirmDelete) AlertDialog(
         onDismissRequest = { confirmDelete = false },
         title = { Text("حذف ${selEntries.size} ملف؟") },
-        text = { Text("لا يمكن التراجع عن الحذف من داخل التطبيق.") },
-        confirmButton = { TextButton({ confirmDelete = false; performDelete(selEntries) }) { Text("حذف") } },
-        dismissButton = { TextButton({ confirmDelete = false }) { Text("إلغاء") } },
+        text = { Text("«نقل إلى السلة» يمكن التراجع عنه لكنه لا يحرر المساحة قبل إفراغ السلة. «حذف نهائي» يحرر المساحة فوراً ولا رجعة فيه.") },
+        confirmButton = { TextButton({ confirmDelete = false; performDelete(selEntries) }) { Text("نقل إلى السلة") } },
+        dismissButton = { Row {
+            TextButton({ confirmDelete = false; performDelete(selEntries, permanent = true) }) { Text("حذف نهائي", color = MaterialTheme.colorScheme.error) }
+            TextButton({ confirmDelete = false }) { Text("إلغاء") }
+        } },
     )
 }
 

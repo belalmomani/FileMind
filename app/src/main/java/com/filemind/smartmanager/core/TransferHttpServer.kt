@@ -7,6 +7,8 @@ import java.io.FileInputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
@@ -139,6 +141,7 @@ class TransferHttpServer(private val roots: () -> List<File>, val pin: String) {
         when (r.path) {
             "/", "/ls" -> listing(r, k, out)
             "/dl" -> download(r, out)
+            "/zip" -> zipFolder(r, out)
             "/put" -> upload(r, out)
             else -> page(out, 404, "Not Found", "غير موجود", "<p>غير موجود</p>")
         }
@@ -157,16 +160,22 @@ class TransferHttpServer(private val roots: () -> List<File>, val pin: String) {
         val rootHit = roots().any { runCatching { it.canonicalFile == dir }.getOrDefault(false) }
         val up = if (rootHit) "/?k=${enc(k)}" else "/ls?k=${enc(k)}&p=${enc(dir.parentFile?.path ?: dir.path)}"
         val rows = kids.joinToString("") { c ->
-            if (c.isDirectory) "<li>📁 <a href=\"/ls?k=${enc(k)}&p=${enc(c.path)}\">${esc(c.name)}</a></li>"
+            if (c.isDirectory) "<li>📁 <a href=\"/ls?k=${enc(k)}&p=${enc(c.path)}\">${esc(c.name)}</a> <a class=\"s\" href=\"/zip?k=${enc(k)}&p=${enc(c.path)}\">⬇ ZIP</a></li>"
             else "<li>📄 <a href=\"/dl?k=${enc(k)}&p=${enc(c.path)}\">${esc(c.name)}</a> <span class=\"s\">${c.length() / 1024} KB</span></li>"
         }
         val kq = enc(k); val pq = enc(dir.path)
+        val folders = kids.count { it.isDirectory }; val filesN = kids.size - folders
+        val script = """<script>
+async function send(f,rel){const r=await fetch('/put?k=$kq&p=$pq&name='+encodeURIComponent(f.name)+'&rel='+encodeURIComponent(rel),{method:'PUT',body:f});return await r.text();}
+async function up(){const st=document.getElementById('st');const fs=document.getElementById('f').files;let i=0;for(const f of fs){i++;st.textContent='رفع '+i+'/'+fs.length+' : '+f.name+'…';st.textContent=await send(f,'');}location.reload();}
+async function upDir(){const st=document.getElementById('st');const fs=document.getElementById('fd').files;let i=0;for(const f of fs){i++;const p=(f.webkitRelativePath||f.name).split('/');p.pop();st.textContent='رفع مجلد '+i+'/'+fs.length+'…';await send(f,p.join('/'));}st.textContent='تم رفع '+fs.length+' ملف';location.reload();}
+</script>"""
         page(out, 200, "OK", dir.name,
-            "<p><a href=\"$up\">⬆ أعلى</a></p><h2>${esc(dir.path)}</h2>" +
-                "<p>رفع إلى هذا المجلد: <input type=\"file\" id=\"f\" multiple> <button onclick=\"up()\">رفع</button> <span id=\"st\"></span></p>" +
-                "<ul style=\"padding:0\">$rows</ul>" +
-                "<script>async function up(){const st=document.getElementById('st');for(const f of document.getElementById('f').files){st.textContent='رفع '+f.name+'…';" +
-                "const r=await fetch('/put?k=$kq&p=$pq&name='+encodeURIComponent(f.name),{method:'PUT',body:f});st.textContent=await r.text();}location.reload();}</script>")
+            "<p><a href=\"$up\">⬆ أعلى</a> &nbsp; <a href=\"/zip?k=${enc(k)}&p=${enc(dir.path)}\">⬇ تنزيل هذا المجلد كاملاً (ZIP)</a></p><h2>${esc(dir.path)}</h2>" +
+                "<p class=\"s\">$folders مجلد · $filesN ملف" + (if (kids.size >= 5000) " (عُرض أول 5000)" else "") + "</p>" +
+                "<p>رفع ملفات: <input type=\"file\" id=\"f\" multiple> <button onclick=\"up()\">رفع</button></p>" +
+                "<p>رفع مجلد كامل: <input type=\"file\" id=\"fd\" webkitdirectory multiple> <button onclick=\"upDir()\">رفع المجلد</button> <span id=\"st\"></span></p>" +
+                "<ul style=\"padding:0\">$rows</ul>" + script)
     }
 
     private fun download(r: Req, out: OutputStream) {
@@ -175,6 +184,33 @@ class TransferHttpServer(private val roots: () -> List<File>, val pin: String) {
         val name = URLEncoder.encode(f.name, "UTF-8").replace("+", "%20")
         out.write(("HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: ${f.length()}\r\nContent-Disposition: attachment; filename*=UTF-8''$name\r\nConnection: close\r\n\r\n").toByteArray(Charsets.ISO_8859_1))
         FileInputStream(f).use { it.copyTo(out, 64 * 1024) }
+    }
+
+    private fun zipFolder(r: Req, out: OutputStream) {
+        val dir = r.query["p"]?.let { resolve(it) }
+        if (dir == null || !dir.isDirectory) return page(out, 404, "Not Found", "غير موجود", "<p>المجلد غير موجود.</p>")
+        val fname = URLEncoder.encode(dir.name.ifEmpty { "storage" } + ".zip", "UTF-8").replace("+", "%20")
+        out.write(("HTTP/1.1 200 OK\r\nContent-Type: application/zip\r\nContent-Disposition: attachment; filename*=UTF-8''$fname\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n").toByteArray(Charsets.ISO_8859_1))
+        val zos = ZipOutputStream(out)
+        zos.setLevel(1)
+        val cut = dir.path.length + 1
+        var count = 0
+        fun walk(d: File) {
+            for (c in d.listFiles().orEmpty()) {
+                if (count >= 60_000) return
+                if (c.path.contains("/Android/data") || c.path.contains("/Android/obb")) continue
+                if (java.nio.file.Files.isSymbolicLink(c.toPath())) continue
+                if (c.isDirectory) { walk(c); continue }
+                if (!c.isFile || (c.name.startsWith(".") && c.name.endsWith(".part"))) continue
+                try {
+                    zos.putNextEntry(ZipEntry(c.path.substring(cut).replace(File.separatorChar, '/')).apply { time = c.lastModified() })
+                    FileInputStream(c).use { it.copyTo(zos, 64 * 1024) }
+                    zos.closeEntry(); count++
+                } catch (e: java.io.FileNotFoundException) { runCatching { zos.closeEntry() } }   // unreadable file: skip it, keep the rest
+            }
+        }
+        walk(dir)
+        zos.finish()
     }
 
     private fun drain(r: Req) {
@@ -192,9 +228,15 @@ class TransferHttpServer(private val roots: () -> List<File>, val pin: String) {
         if (name.isNullOrEmpty() || name == "." || name == ".." || name.contains('/') || name.contains('\\') || name.contains('\u0000'))
             return reject(r, out, 400, "Bad Request", "اسم الملف غير صالح")
         val len = r.headers["content-length"]?.toLongOrNull() ?: return reject(r, out, 411, "Length Required", "الحجم مطلوب")
-        val target = File(dir, name)
+        val relParts = (r.query["rel"] ?: "").split('/').filter { it.isNotEmpty() }
+        if (relParts.any { it == "." || it == ".." || it.contains('\\') || it.contains('\u0000') }) return reject(r, out, 400, "Bad Request", "مسار المجلد غير صالح")
+        val targetDir = relParts.fold(dir) { d, seg -> File(d, seg) }
+        val inside = try { targetDir.canonicalPath.let { it == dir.canonicalPath || it.startsWith(dir.canonicalPath + File.separator) } } catch (e: IOException) { false }
+        if (!inside) return reject(r, out, 403, "Forbidden", "هذا المسار غير مسموح")
+        if (!targetDir.isDirectory && !targetDir.mkdirs()) return reject(r, out, 500, "Error", "تعذر إنشاء المجلد")
+        val target = File(targetDir, name)
         if (target.exists()) return reject(r, out, 409, "Conflict", "الملف «${esc(name)}» موجود فلم يُكتب فوقه")
-        val part = File(dir, ".$name.part")
+        val part = File(targetDir, ".$name.part")
         try {
             part.outputStream().use { o ->
                 val buf = ByteArray(64 * 1024); var left = len

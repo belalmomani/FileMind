@@ -68,6 +68,7 @@ data class FileFilter(
     val modifiedBeforeMs: Long? = null,
     val modifiedAfterMs: Long? = null,
     val year: Int? = null,
+    val years: Set<Int> = emptySet(),   // several years at once ("2025 و2026")
     val folderContains: String = "",
     val onlyNoExtension: Boolean = false,
     val includeHidden: Boolean = true,   // hard exclusion when false (not part of AND/OR)
@@ -88,6 +89,7 @@ data class FileFilter(
         modifiedBeforeMs?.let { add(d != null && d < it) }   // unknown date never matches
         modifiedAfterMs?.let { add(d != null && d > it) }
         year?.let { y -> add(d != null && Calendar.getInstance(TimeZone.getDefault()).apply { timeInMillis = d }.get(Calendar.YEAR) == y) }
+        if (years.isNotEmpty()) add(d != null && Calendar.getInstance(TimeZone.getDefault()).apply { timeInMillis = d }.get(Calendar.YEAR) in years)
         if (folderContains.isNotBlank()) add(e.parent.contains(folderContains.trim(), ignoreCase = true))
         if (onlyNoExtension) add(e.extension == null)
     }
@@ -114,6 +116,7 @@ data class FileFilter(
         maxSize?.let { add("الحجم ≤ ${it / (1024 * 1024)} MB") }
         if (modifiedBeforeMs != null) add("معدّل قبل تاريخ محدد")
         if (year != null) add((if (dateSource == DateSource.EXIF) "سنة الالتقاط " else "سنة التعديل ") + year)
+        if (years.isNotEmpty()) add((if (dateSource == DateSource.EXIF) "سنوات الالتقاط " else "سنوات التعديل ") + years.sorted().joinToString("، "))
         if (folderContains.isNotBlank()) add("المجلد يحتوي «$folderContains»")
         if (onlyNoExtension) add("بدون امتداد")
         if (!includeHidden) add("إخفاء الملفات المخفية")
@@ -125,6 +128,7 @@ data class FileFilter(
         minSize?.let { put("min", it) }; maxSize?.let { put("max", it) }
         modifiedBeforeMs?.let { put("before", it) }; modifiedAfterMs?.let { put("after", it) }
         year?.let { put("year", it) }
+        if (years.isNotEmpty()) put("years", JSONArray(years.toList()))
         put("folder", folderContains); put("noext", onlyNoExtension); put("hidden", includeHidden)
         put("combine", combine.name); put("sort", sortBy.name); put("desc", descending); put("dsrc", dateSource.name)
     }.toString()
@@ -141,6 +145,7 @@ data class FileFilter(
                 modifiedBeforeMs = if (o.has("before")) o.getLong("before") else null,
                 modifiedAfterMs = if (o.has("after")) o.getLong("after") else null,
                 year = if (o.has("year")) o.getInt("year") else null,
+                years = (o.optJSONArray("years") ?: JSONArray()).let { a -> (0 until a.length()).map { a.getInt(it) }.toSet() },
                 folderContains = o.optString("folder"), onlyNoExtension = o.optBoolean("noext"), includeHidden = o.optBoolean("hidden", true),
                 combine = runCatching { Combine.valueOf(o.optString("combine")) }.getOrDefault(Combine.AND),
                 sortBy = runCatching { SortBy.valueOf(o.optString("sort")) }.getOrDefault(SortBy.MODIFIED),
@@ -155,7 +160,7 @@ const val MB = 1024L * 1024L
 const val DAY_MS = 24L * 60 * 60 * 1000
 
 fun ParsedQuery.toFileFilter(nowMs: Long): FileFilter = FileFilter(
-    types = types, extensions = extensions, minSize = minSizeBytes, year = year, folderContains = folderHint.orEmpty(),
+    types = types, extensions = extensions, minSize = minSizeBytes, year = year, years = years, folderContains = folderHint.orEmpty(),
     modifiedBeforeMs = notModifiedForMonths?.let { nowMs - it * 30L * DAY_MS },
     sortBy = if (minSizeBytes != null) SortBy.SIZE else SortBy.MODIFIED,
 )

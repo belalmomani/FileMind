@@ -5,6 +5,7 @@ data class ParsedQuery(
     val extensions: Set<String> = emptySet(),
     val minSizeBytes: Long? = null,
     val year: Int? = null,
+    val years: Set<Int> = emptySet(),   // two or more years ("2026 و2025")
     val notModifiedForMonths: Int? = null,
     val folderHint: String? = null,
     val wantsDuplicates: Boolean = false,
@@ -13,7 +14,7 @@ data class ParsedQuery(
 ) {
     /** Only act when something was understood and nothing was left unexplained. */
     val isConfident get() = unrecognized.isEmpty() &&
-        (types.isNotEmpty() || extensions.isNotEmpty() || minSizeBytes != null || year != null ||
+        (types.isNotEmpty() || extensions.isNotEmpty() || minSizeBytes != null || year != null || years.isNotEmpty() ||
             notModifiedForMonths != null || wantsDuplicates || folderHint != null)
 }
 
@@ -26,10 +27,13 @@ object ArabicQueryParser {
         "فيديو" to FileType.VIDEO, "فيديوهات" to FileType.VIDEO, "الفيديوهات" to FileType.VIDEO,
         "صوتيات" to FileType.AUDIO, "موسيقى" to FileType.AUDIO,
         "الأرشيفات" to FileType.ARCHIVE, "أرشيفات" to FileType.ARCHIVE, "المضغوطة" to FileType.ARCHIVE,
-        "مستندات" to FileType.DOCUMENT,
+        "مستندات" to FileType.DOCUMENT, "مستند" to FileType.DOCUMENT, "وثائق" to FileType.DOCUMENT,
+        "أرشيف" to FileType.ARCHIVE, "ارشيف" to FileType.ARCHIVE, "الأرشيف" to FileType.ARCHIVE, "مضغوط" to FileType.ARCHIVE, "مضغوطة" to FileType.ARCHIVE,
+        "صوت" to FileType.AUDIO, "أغاني" to FileType.AUDIO, "اغاني" to FileType.AUDIO,
+        "تطبيقات" to FileType.APK, "كتب" to FileType.PDF,
     )
     private val extWords = setOf("zip", "rar", "7z", "pdf", "apk")
-    private val stop = setOf("اعرض", "أظهر", "اظهر", "كل", "ملفات", "الملفات", "من", "في", "التي", "التى", "الموجودة", "مجلد", "عندي", "كم", "مساحة", "أين", "اين", "سنة", "منذ", "لم", "يتم", "تعديلها", "أكبر", "اكبر", "ميغابايت", "ميجابايت", "أشهر", "اشهر", "شهر")
+    private val stop = setOf("لي", "كله", "كلها", "كلهم", "كامل", "كاملة", "جميع", "جميعها", "و", "فقط", "اريد", "أريد", "ابحث", "عن", "اعطني", "أعطني", "هات", "وريني", "ورني", "اعرض", "أظهر", "اظهر", "كل", "ملفات", "الملفات", "من", "في", "التي", "التى", "الموجودة", "مجلد", "عندي", "كم", "مساحة", "أين", "اين", "سنة", "منذ", "لم", "يتم", "تعديلها", "أكبر", "اكبر", "ميغابايت", "ميجابايت", "أشهر", "اشهر", "شهر")
 
     fun normalize(s: String): String = s.map { digitsMap[it] ?: it }.joinToString("")
         .replace(Regex("[\u064B-\u065F\u0640]"), "").replace('؟', ' ').replace('،', ' ').trim()
@@ -50,7 +54,10 @@ object ArabicQueryParser {
         Regex("(?:أكبر|اكبر) من\\s+(\\d+)\\s*(?:ميغابايت|ميجابايت|mb)", RegexOption.IGNORE_CASE).find(s)?.let {
             q = q.copy(minSizeBytes = it.groupValues[1].toLong() * 1024 * 1024); used += it.value.split(' ')
         }
-        Regex("سنة\\s+((?:19|20)\\d{2})").find(s)?.let { q = q.copy(year = it.groupValues[1].toInt()); used += it.value.split(' ') }
+        val yearRegex = Regex("(?<![0-9])((?:19|20)[0-9]{2})(?![0-9])")
+        val found = yearRegex.findAll(s).map { it.groupValues[1].toInt() }.toSortedSet()
+        if (found.size == 1) q = q.copy(year = found.first()) else if (found.size > 1) q = q.copy(years = found)
+        tokens.filter { Regex("و?(?:19|20)[0-9]{2}").matches(it) }.forEach { used += it }
         Regex("منذ\\s+(\\S+)\\s+(?:أشهر|اشهر|شهر)").find(s)?.let { m ->
             val n = m.groupValues[1].toIntOrNull() ?: words[m.groupValues[1]]
             if (n != null) { q = q.copy(notModifiedForMonths = n); used += m.value.split(' ') }

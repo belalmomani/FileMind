@@ -12,6 +12,7 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.util.zip.ZipInputStream
 
 class TransferHttpServerTest {
     @get:Rule val tmp = TemporaryFolder()
@@ -72,5 +73,26 @@ class TransferHttpServerTest {
     @Test fun androidDataIsOffLimits() {
         File(root, "Android/data/app").mkdirs()
         assertEquals(403, get("/ls?k=$pin&p=${e(File(root, "Android/data").path)}").first)
+    }
+
+    @Test fun wholeFolderDownloadsAsZip() {
+        File(root, "Docs/sub").mkdirs(); File(root, "Docs/a.txt").writeText("A"); File(root, "Docs/sub/b.txt").writeText("B"); File(root, "Docs/.hidden.part").writeText("x")
+        val c = URL("http://127.0.0.1:$port/zip?k=$pin&p=${e(File(root, "Docs").path)}").openConnection() as HttpURLConnection
+        assertEquals(200, c.responseCode)
+        val names = HashMap<String, String>()
+        ZipInputStream(c.inputStream).use { z -> while (true) { val en = z.getNextEntry() ?: break; names[en.name] = z.readBytes().toString(Charsets.UTF_8) } }
+        assertEquals(mapOf("a.txt" to "A", "sub/b.txt" to "B"), names)
+    }
+
+    @Test fun uploadAFolderKeepsItsStructure() {
+        assertEquals(200, put("/put?k=$pin&p=${e(root.path)}&name=x.txt&rel=${e("MyDir/inner")}", "1".toByteArray()))
+        assertEquals("1", File(root, "MyDir/inner/x.txt").readText())
+        assertEquals(400, put("/put?k=$pin&p=${e(root.path)}&name=x.txt&rel=${e("../escape")}", "1".toByteArray()))
+        assertFalse(File(tmp.root, "escape").exists())
+    }
+
+    @Test fun listingShowsFilesAndFoldersWithCounts() {
+        val body = get("/ls?k=$pin&p=${e(root.path)}").second
+        assertTrue(body.contains("hello.txt")); assertTrue(body.contains("Docs")); assertTrue(body.contains("1 مجلد")); assertTrue(body.contains("1 ملف")); assertTrue(body.contains("ZIP"))
     }
 }

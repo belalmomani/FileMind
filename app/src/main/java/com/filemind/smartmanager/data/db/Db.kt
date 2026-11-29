@@ -88,6 +88,7 @@ interface PendingDao {
 @Dao
 abstract class IndexDao {
     @Query("SELECT * FROM indexed_file") abstract suspend fun all(): List<IndexedFile>
+    @Query("DELETE FROM indexed_file WHERE path IN (:paths)") abstract suspend fun deleteByPaths(paths: List<String>)
     @Query("DELETE FROM indexed_file") abstract suspend fun clear()
     @Insert(onConflict = OnConflictStrategy.REPLACE) abstract suspend fun insertAll(l: List<IndexedFile>)
     @Transaction open suspend fun replaceAll(l: List<IndexedFile>) { clear(); l.chunked(500).forEach { insertAll(it) } }

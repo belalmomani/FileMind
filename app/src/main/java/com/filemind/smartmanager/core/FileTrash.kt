@@ -12,16 +12,34 @@ object FileTrash {
 
     private const val META = ".origin"
 
-    fun trash(trashRoot: File, file: File, now: Long): Boolean {
-        if (!file.exists()) return false
+    fun trash(trashRoot: File, file: File, now: Long): Boolean = trashWithReason(trashRoot, file, now) == null
+
+    /**
+     * Moves [file] into the bin. Returns null on success, otherwise the real reason. A plain rename is tried first; if the bin sits on a
+     * different mount (common on Android 11+: Android/data is its own mount) the file is copied across and the original removed only after the copy
+     * succeeded (folders cannot be moved that way and report the reason).
+     */
+    fun trashWithReason(trashRoot: File, file: File, now: Long): String? {
+        if (!file.exists()) return "الملف غير موجود"
+        var batch = File(trashRoot, now.toString()); var n = 0
+        while (batch.exists()) { n++; batch = File(trashRoot, "$now-$n") }
         return try {
-            var batch = File(trashRoot, now.toString()); var n = 0
-            while (batch.exists()) { n++; batch = File(trashRoot, "$now-$n") }
-            if (!batch.mkdirs()) return false
+            if (!batch.mkdirs()) return "تعذر إنشاء مجلد السلة"
             File(batch, META).writeText(file.absolutePath + "\n" + now)
-            if (file.renameTo(File(batch, file.name))) true
-            else { File(batch, META).delete(); batch.delete(); false }
-        } catch (e: Exception) { false }
+            val dest = File(batch, file.name)
+            if (file.renameTo(dest)) null else {
+                try {
+                    java.nio.file.Files.move(file.toPath(), dest.toPath())
+                    null
+                } catch (e: Exception) {
+                    dest.delete(); File(batch, META).delete(); batch.delete()
+                    e.javaClass.simpleName + ": " + ((e as? java.nio.file.FileSystemException)?.reason ?: e.message)
+                }
+            }
+        } catch (e: Exception) {
+            File(batch, META).delete(); batch.delete()
+            e.javaClass.simpleName + ": " + e.message
+        }
     }
 
     fun list(trashRoot: File): List<Entry> = trashRoot.listFiles().orEmpty().filter { it.isDirectory }.mapNotNull { b ->
