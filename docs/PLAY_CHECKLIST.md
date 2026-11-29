@@ -25,7 +25,7 @@
    ثم حوّله: `base64 -w0 release.jks` وأضف **أسرار GitHub** (Settings ← Secrets ← Actions): `KEYSTORE_BASE64`، `KEYSTORE_PASSWORD`، `KEY_ALIAS`، `KEY_PASSWORD`. **احتفظ بنسخة من الملف وكلمات المرور في مكانين آمنين.**
 3. **Play App Signing:** فعّله (الافتراضي) عند أول رفع؛ مفتاحك يصبح «Upload key» فقط.
 4. **Start.io:** سجّل التطبيق في بوابتهم بالحزمة `com.filemind.smartmanager`. المعرّف الحالي في `build.gradle.kts`. بعد النشر أضف رابط المتجر في لوحتهم. **لا تنقر إعلاناتك بنفسك** (مخالفة).
-5. **GitHub Pages:** فعّل Pages من فرع `main` ومجلد `/docs` وتأكد أن https://belalmomani.github.io/FileMind/ يفتح بالعربية والإنجليزية.
+5. **GitHub Pages:** فعّل Pages من فرع `main` ومجلد `/docs` وتأكد أن https://belalmomani.github.io/FileMind/ (الموقع) وhttps://belalmomani.github.io/FileMind/privacy.html (سياسة الخصوصية) يفتحان.
 
 ## 2) البناء
 `GitHub ← Actions ← release ← Run workflow` وأدخل `version_code` (أكبر من السابق دائماً) و`version_name`. حمّل Artifact: ملف `.aab` للرفع، و`mapping.txt` لرفعه في Play Console (App bundle explorer ← Downloads ← Upload deobfuscation file) ليفكّ رموز الأعطال.

@@ -1,0 +1,12 @@
+# GitHub Pages (Jekyll): publish only the website. Internal notes and store texts stay in the repository but are NOT served.
+title: FileMind
+exclude:
+  - store
+  - FILES.txt
+  - KNOWN_LIMITATIONS.md
+  - PERMISSIONS.md
+  - PLAY_CHECKLIST.md
+  - PRIVACY_POLICY.md
+  - PRIVACY_POLICY_EN.md
+  - RELEASE.md
+  - THIRD_PARTY.md

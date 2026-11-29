@@ -7,7 +7,7 @@
 |---|---|
 | Does your app collect or share any of the required user data types? | **Yes** |
 | Is all of the user data collected by your app encrypted in transit? | **Yes** (Firebase يستخدم HTTPS. تحقق من Start.io عند الإرسال؛ إن لم يؤكدوا HTTPS لكل الطلبات فأجب No) |
-| Do you provide a way for users to request that their data be deleted? | **Yes** — لا توجد حسابات؛ أدخل رابط السياسة https://belalmomani.github.io/FileMind/ (فيها قسم الحذف والبريد) |
+| Do you provide a way for users to request that their data be deleted? | **Yes** — لا توجد حسابات؛ أدخل رابط السياسة https://belalmomani.github.io/FileMind/privacy.html (فيها قسم الحذف والبريد) |
 
 ## 2) أنواع البيانات
 | الفئة ← النوع | Collected | Shared | اختياري؟ | الغرض (Purposes) |

@@ -2,7 +2,7 @@
 
 | البند | الإجابة |
 |---|---|
-| **Privacy policy** | https://belalmomani.github.io/FileMind/ (صفحة عامة، ليست PDF، فيها اسم التطبيق). تأكد أنها تُفتح قبل الإرسال. |
+| **Privacy policy** | https://belalmomani.github.io/FileMind/privacy.html (صفحة عامة، ليست PDF، فيها اسم التطبيق). تأكد أنها تُفتح قبل الإرسال. |
 | **App access** | «All functionality is available without special access». ملاحظة للمراجع: الخزنة تحتاج قفل شاشة مفعّلاً على الجهاز؛ والتصفح الكامل يحتاج منح «الوصول إلى كل الملفات» (يشرحها التطبيق قبل الطلب). |
 | **Ads** | **Yes, my app contains ads** (Start.io) |
 | **Content rating (IARC)** | الفئة: *Utility, Productivity, Communication or Other*. كل الأسئلة **لا** (عنف، جنس، لغة، مخدرات، مقامرة، محتوى يصنعه المستخدمون، تفاعل بين المستخدمين، مشاركة موقع، مشتريات، وصول مفتوح للإنترنت). المتوقع: **Everyone / PEGI 3** |

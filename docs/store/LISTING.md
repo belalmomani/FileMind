@@ -6,8 +6,8 @@
 - **اللغة الافتراضية:** العربية. أضف الإنجليزية ترجمةً (Manage translations).
 - **التصنيف (Category):** Tools · **النوع:** App · **مجاني** · **يحتوي إعلانات:** نعم.
 - **بريد التواصل:** bilalalmomani90@gmail.com
-- **الموقع:** https://belalmomani.github.io/FileMind/
-- **رابط سياسة الخصوصية:** https://belalmomani.github.io/FileMind/
+- **الموقع (Website):** https://belalmomani.github.io/FileMind/
+- **رابط سياسة الخصوصية:** https://belalmomani.github.io/FileMind/privacy.html
 
 ## العربية
 **الاسم (25/30):** FileMind – مدير ملفات ذكي
@@ -42,7 +42,7 @@ FileMind مدير ملفات صُمّم للمستخدم العربي: يتصف�
 يحتوي التطبيق على إعلانات (Start.io) بحدّ أقصى ثلاث مرات يومياً وفي لحظات هادئة فقط، ولا تظهر أثناء نقل الملفات أو حذفها.
 
 تنبيه: حذف التطبيق أو مسح بياناته يفقد محتوى الخزنة نهائياً.
-سياسة الخصوصية: https://belalmomani.github.io/FileMind/
+سياسة الخصوصية: https://belalmomani.github.io/FileMind/privacy.html
 
 **ما الجديد (124/500):** الإصدار الأول: متصفح الذاكرة، البحث بالعربية، تنظيف واتساب والصور، خزنة مشفّرة، نقل الملفات للكمبيوتر، توقّع امتلاء الذاكرة.
 
@@ -79,7 +79,7 @@ Ads
 The app contains ads (Start.io), at most three times per day and only at calm moments, never while moving or deleting files.
 
 Note: uninstalling the app or clearing its data permanently loses the vault contents.
-Privacy policy: https://belalmomani.github.io/FileMind/
+Privacy policy: https://belalmomani.github.io/FileMind/privacy.html
 
 **What's new (128/500):** First release: storage browser, Arabic search, WhatsApp and photo cleaner, encrypted vault, computer transfer, storage forecast.
 
