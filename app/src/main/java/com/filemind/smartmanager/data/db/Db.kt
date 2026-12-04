@@ -92,6 +92,11 @@ abstract class IndexDao {
     @Query("DELETE FROM indexed_file") abstract suspend fun clear()
     @Insert(onConflict = OnConflictStrategy.REPLACE) abstract suspend fun insertAll(l: List<IndexedFile>)
     @Transaction open suspend fun replaceAll(l: List<IndexedFile>) { clear(); l.chunked(500).forEach { insertAll(it) } }
+    /** Writes only what changed since the last scan (a full rewrite of 400k rows on every scan was a big part of the slowness). */
+    @Transaction open suspend fun applyDiff(removed: List<String>, changed: List<IndexedFile>) {
+        removed.chunked(500).forEach { deleteByPaths(it) }
+        changed.chunked(2000).forEach { insertAll(it) }
+    }
     /** Same, without ever holding a second full copy of the index in memory. */
     @Transaction open suspend fun replaceAllChunks(chunks: Sequence<List<IndexedFile>>) { clear(); chunks.forEach { insertAll(it) } }
 }

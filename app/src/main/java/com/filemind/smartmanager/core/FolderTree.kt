@@ -38,8 +38,10 @@ object FolderTree {
     }
 
     /** "primary:Download/x/", "/Download/x" and "Download/x/" are all "Download/x". Other volumes: "1234-ABCD:Pics" -> "1234-ABCD/Pics". */
+    private val SLASHES = Regex("/+")
+
     fun normalize(parent: String): String {
-        var p = parent.replace('\\', '/').replace(':', '/').replace(Regex("/+"), "/").trim('/')
+        var p = parent.replace('\\', '/').replace(':', '/').replace(SLASHES, "/").trim('/')
         if (p == "primary" || p == "storage/emulated/0") p = ""
         return p.removePrefix("primary/").removePrefix("storage/emulated/0/")
     }

@@ -101,24 +101,67 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }.also { scanJob = it }
     }
 
+    /** What the scan is doing right now, shown next to the "Rescan" button. */
+    val scanStatus = MutableStateFlow("")
+    private var deepNext = false
+    /** True while the saved index in the database equals [files]; when false the next scan rewrites the whole table instead of only the differences. */
+    private var indexInDb = true
+
+    /** A full walk of every folder (ignores the folder-time cache). Needed only for files edited in place, which keep their old size otherwise. */
+    fun deepRescan(): Job { deepNext = true; return rescan() }
+
     private suspend fun scanOnce() {
         scanning.value = true
+        scanStatus.value = "جارٍ قراءة قاعدة الوسائط…"
         recordStorage()
+        val deep = deepNext; deepNext = false
+        val previous = files.value
+        val app = getApplication<Application>()
+        var lastShown = 0
         val (all, failed, empties) = withContext(Dispatchers.IO) {
-            val cr = getApplication<Application>().contentResolver
+            val cr = app.contentResolver
             val acc = ArrayList<FileEntry>(); val fail = ArrayList<String>()
             MediaScanner(cr).scan().let { acc += it.files; fail += it.failedFolders }
             roots.value.forEach { r -> SafScanner(cr).scan(Uri.parse(r)).let { acc += it.files; fail += it.failedFolders } }
+            // First run: show what MediaStore found at once (seconds) instead of waiting for the whole storage walk.
+            if (previous.isEmpty() && acc.isNotEmpty()) files.value = dedupeAcrossSources(ArrayList(acc))
             // With "all files access": also walk the real storage for what MediaStore hides (documents, APK, archives, hidden files, empty folders).
             var empty: List<String> = emptyList()
-            if (hasAllFiles()) runCatching { FsScanner.scan() }.getOrNull()?.let { acc += it.files; empty = it.emptyDirs }
+            if (hasAllFiles()) {
+                scanStatus.value = "جارٍ مسح المجلدات…"
+                runCatching {
+                    FsScanner.scan(previous = previous, cacheFile = java.io.File(app.filesDir, "fs_dirs.cache"), forceFull = deep,
+                        onProgress = { n -> if (n - lastShown >= 3000) { lastShown = n; scanStatus.value = "جارٍ مسح المجلدات… $n ملف" } })
+                }.getOrNull()?.let { acc += it.files; empty = it.emptyDirs }
+            }
+            scanStatus.value = "جارٍ الترتيب…"
             Triple(dedupeAcrossSources(acc), fail, empty)
         }
-        files.value = all; failedFolders.value = failed; emptyDirs.value = empties.toSet(); scanning.value = false
+        files.value = all; failedFolders.value = failed; emptyDirs.value = empties.toSet()
+        if (failed.isNotEmpty()) indexInDb = false
+        scanning.value = false; scanStatus.value = ""
         if (failed.isEmpty()) withContext(Dispatchers.IO) {
             runCatching {
-                db.index().replaceAllChunks(all.asSequence().map { IndexedFile(it.path, it.name, it.size, it.modifiedMs, it.exifDateMs, it.parent) }.chunked(2000))
+                if (previous.isEmpty() || !indexInDb) {
+                    db.index().replaceAllChunks(all.asSequence().map { IndexedFile(it.path, it.name, it.size, it.modifiedMs, it.exifDateMs, it.parent) }.chunked(2000))
+                } else {
+                    // Only the differences: on a normal re-scan that is a few hundred rows instead of 400,000.
+                    val prevMap = HashMap<String, FileEntry>(previous.size * 2)
+                    for (p in previous) prevMap[p.path] = p
+                    val seen = HashSet<String>(all.size * 2)
+                    val changed = ArrayList<IndexedFile>()
+                    for (e in all) {
+                        seen += e.path
+                        val p = prevMap[e.path]
+                        if (p == null || p.size != e.size || p.modifiedMs != e.modifiedMs || p.exifDateMs != e.exifDateMs || p.parent != e.parent)
+                            changed += IndexedFile(e.path, e.name, e.size, e.modifiedMs, e.exifDateMs, e.parent)
+                    }
+                    val removed = ArrayList<String>()
+                    for (p in previous) if (p.path !in seen) removed += p.path
+                    if (changed.isNotEmpty() || removed.isNotEmpty()) db.index().applyDiff(removed, changed)
+                }
                 settings.setIndexTime(System.currentTimeMillis())
+                indexInDb = true
             }
         }
     }
@@ -131,8 +174,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // Show the cached index instantly; it is refreshed in the background only when it is old (see rescanIfStale), and never treated as truth.
         viewModelScope.launch {
             try {
-                val cached = withContext(Dispatchers.IO) { runCatching { db.index().all() }.getOrDefault(emptyList()) }
-                if (cached.isNotEmpty() && files.value.isEmpty()) files.value = cached.map { FileEntry(it.path, it.name, it.size, it.modifiedMs, it.exifDateMs, parent = it.parent) }
+                // Both the query AND the conversion of ~400k rows happen off the main thread (the conversion used to freeze the first screen).
+                val cached = withContext(Dispatchers.IO) {
+                    runCatching { db.index().all().map { FileEntry(it.path, it.name, it.size, it.modifiedMs, it.exifDateMs, parent = it.parent) } }.getOrDefault(emptyList())
+                }
+                if (cached.isNotEmpty() && files.value.isEmpty()) files.value = cached
             } finally { cacheLoaded.complete(Unit) }
         }
     }
@@ -150,7 +196,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun clearIndexAndRescan() = viewModelScope.launch {
         withContext(Dispatchers.IO) { runCatching { db.index().clear(); settings.setIndexTime(0) } }
-        files.value = emptyList(); rescan()
+        files.value = emptyList(); deepNext = true; rescan()
     }
 
     fun addRoot(uri: Uri) = viewModelScope.launch { settings.addRoot(uri.toString()); rescan() }
@@ -817,25 +863,33 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * work with every flow), then the walk (file: URIs) which is kept only for files nobody else reported.
      */
     private fun dedupeAcrossSources(all: List<FileEntry>): List<FileEntry> {
-        // Compact 64-bit keys (not Triple/Pair objects): with 400k files the old version held several hundred MB and ran out of memory.
-        fun isMedia(e: FileEntry) = e.path.startsWith("content://media/")
-        fun isFs(e: FileEntry) = e.path.startsWith("file:")
-        fun key(e: FileEntry): Long = (e.name.hashCode().toLong() * 1_000_003L + e.size) * 1_000_003L + (e.modifiedMs ?: -1L) / 1000
-        fun place(e: FileEntry): Long = FolderTree.normalize(e.parent).hashCode().toLong() * 1_000_003L + e.name.hashCode()
+        // Compact 64-bit keys (not Triple/Pair objects). Every distinct folder string is normalised ONCE (it used to be a regex per file, several seconds on 400k files).
+        val n = all.size
+        val kind = ByteArray(n); val key = LongArray(n); val place = LongArray(n)
+        val parentHash = HashMap<String, Int>()
         val saf = HashSet<Long>(); val safKeyPlaces = HashSet<Long>()
         val mediaKeys = HashSet<Long>(); val mediaPlaces = HashSet<Long>()
-        for (e in all) when {
-            isMedia(e) -> { mediaKeys += key(e); mediaPlaces += place(e) }
-            isFs(e) -> {}
-            else -> { saf += key(e); safKeyPlaces += key(e) * 31 + place(e) }
-        }
-        return all.filter { e ->
-            when {
-                isMedia(e) -> !(key(e) in saf && (key(e) * 31 + place(e)) in safKeyPlaces)
-                isFs(e) -> key(e) !in saf && key(e) !in mediaKeys && place(e) !in mediaPlaces
-                else -> true
+        for (i in 0 until n) {
+            val e = all[i]
+            val k = if (e.path.startsWith("content://media/")) 1 else if (e.path.startsWith("file:")) 2 else 0
+            kind[i] = k.toByte()
+            key[i] = (e.name.hashCode().toLong() * 1_000_003L + e.size) * 1_000_003L + (e.modifiedMs ?: -1L) / 1000
+            place[i] = parentHash.getOrPut(e.parent) { FolderTree.normalize(e.parent).hashCode() }.toLong() * 1_000_003L + e.name.hashCode()
+            when (k) {
+                1 -> { mediaKeys += key[i]; mediaPlaces += place[i] }
+                0 -> { saf += key[i]; safKeyPlaces += key[i] * 31 + place[i] }
             }
         }
+        val out = ArrayList<FileEntry>(n)
+        for (i in 0 until n) {
+            val keep = when (kind[i].toInt()) {
+                1 -> !(key[i] in saf && (key[i] * 31 + place[i]) in safKeyPlaces)
+                2 -> key[i] !in saf && key[i] !in mediaKeys && place[i] !in mediaPlaces
+                else -> true
+            }
+            if (keep) out += all[i]
+        }
+        return out
     }
 
     private suspend fun logResults(type: String, results: List<OpResult>) {

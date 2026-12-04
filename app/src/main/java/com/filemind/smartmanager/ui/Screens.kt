@@ -54,6 +54,7 @@ fun HomeScreen(vm: AppViewModel, openCategory: (Category) -> Unit, openQuery: (S
     val ctx = LocalContext.current
     val files by vm.files.collectAsState()
     val scanning by vm.scanning.collectAsState()
+    val scanStatus by vm.scanStatus.collectAsState()
     val failed by vm.failedFolders.collectAsState()
     val roots by vm.roots.collectAsState()
     val pending by vm.pendingOps.collectAsState()
@@ -205,10 +206,10 @@ fun HomeScreen(vm: AppViewModel, openCategory: (Category) -> Unit, openQuery: (S
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button({ treeLauncher.launch(null) }) { Text("إضافة مجلد / بطاقة SD") }
-            OutlinedButton({ vm.rescan() }) { Text(if (scanning) "جارٍ الفحص…" else "إعادة الفحص") }
+            OutlinedButton({ vm.rescan() }) { Text(if (scanning) scanStatus.ifEmpty { "جارٍ الفحص…" } else "إعادة الفحص") }
         }
         Text("${files.size} ملف · ${fmtSize(totalSize)} · ${roots.size} مجلد مضاف" + if (failed.isNotEmpty()) " · تعذر فحص ${failed.size} مجلد" else "", style = MaterialTheme.typography.bodySmall)
-        indexTime?.let { Text("الفهرس المحلي (نسخة مخبأة قد تكون قديمة) محدّث: ${fmtDate(it)}" + if (scanning) " — جارٍ التحديث…" else "", style = MaterialTheme.typography.bodySmall) }
+        indexTime?.let { Text("الفهرس المحلي (نسخة مخبأة قد تكون قديمة) محدّث: ${fmtDate(it)}" + if (scanning) " — " + scanStatus.ifEmpty { "جارٍ التحديث…" } else "", style = MaterialTheme.typography.bodySmall) }
         if (failed.isNotEmpty()) Text("المجلدات التي تعذر فحصها غير محسوبة (لا تُعتبر فارغة).", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         if (android.os.Build.VERSION.SDK_INT >= 30 && !allFiles) Card { Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("المستندات وAPK والمضغوطات والملفات المخفية لا تظهر", style = MaterialTheme.typography.titleSmall)
@@ -638,6 +639,7 @@ fun SettingsScreen(vm: AppViewModel, mode: ThemeMode, onBack: () -> Unit) {
             Text("معطّل افتراضياً. عند تفعيله تُرسل عند حدوث عطل معلومات تقنية فقط (نوع الجهاز والنظام وسجل العطل ومعرّف تثبيت)، دون أسماء ملفاتك أو محتوياتها.", style = MaterialTheme.typography.bodySmall)
             Text("حالة Start.io: " + if (AdsManager.isConfigured) "مهيّأ" else "غير مهيّأ (أضف startio.appId في local.properties)")
             Text("الإصدار ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+            TextButton({ vm.deepRescan(); vm.message.value = "بدأ الفحص العميق: يقرأ كل المجلدات من جديد وقد يستغرق وقتاً." }) { Text("فحص عميق (يعيد قراءة كل المجلدات)") }
             val linkCtx = androidx.compose.ui.platform.LocalContext.current
             TextButton({ runCatching { linkCtx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(AppLinks.PRIVACY_URL))) } }) { Text("سياسة الخصوصية") }
             TextButton({ runCatching { linkCtx.startActivity(android.content.Intent(android.content.Intent.ACTION_SENDTO, android.net.Uri.parse("mailto:" + AppLinks.SUPPORT_EMAIL))) } }) { Text("مراسلة المطوّر") }
