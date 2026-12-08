@@ -11,7 +11,8 @@ import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 
-class FsScanResult(val files: List<FileEntry>, val emptyDirs: List<String>)
+/** [listedDirs] = folders actually read from disk, [reusedDirs] = folders taken from the last index because their time had not changed. */
+class FsScanResult(val files: List<FileEntry>, val emptyDirs: List<String>, val listedDirs: Int = 0, val reusedDirs: Int = 0)
 
 /**
  * Walks the REAL shared storage like a normal file manager. Needs "all files access". It finds what MediaStore hides from apps on Android 11+:
@@ -37,6 +38,7 @@ object FsScanner {
     private class Ctx(
         val prevByRel: Map<String, List<FileEntry>>, val cache: Map<String, DirInfo>, val children: Map<String, List<String>>,
         val count: AtomicInteger, val onProgress: (Int) -> Unit,
+        val listed: AtomicInteger = AtomicInteger(0), val reused: AtomicInteger = AtomicInteger(0),
     )
     private class Acc { val files = ArrayList<FileEntry>(); val empties = ArrayList<String>(); val dirs = HashMap<String, DirInfo>() }
 
@@ -91,7 +93,7 @@ object FsScanner {
         }
         // A walk cut short by MAX_FILES must never be cached as if it were complete.
         if (cacheFile != null && ctx.count.get() < MAX_FILES) writeCache(cacheFile, root.path, if (usable) loaded!!.fullWalkMs else now, dirs)
-        return FsScanResult(files, empties)
+        return FsScanResult(files, empties, ctx.listed.get(), ctx.reused.get())
     }
 
     /** True when at least one file lives somewhere below [dir]. An unreadable folder is never claimed to be empty. */
@@ -102,6 +104,7 @@ object FsScanner {
         val cached = ctx.cache[rel]
         if (cached != null && cached.mtime == mtime) {
             // Unchanged folder: no listing. Its files come from the last index, its sub-folders from the last walk.
+            ctx.reused.incrementAndGet()
             val reuse = ctx.prevByRel[rel].orEmpty()
             acc.files.addAll(reuse)
             ctx.onProgress(ctx.count.addAndGet(reuse.size))
@@ -112,6 +115,7 @@ object FsScanner {
             acc.dirs[rel] = cached
             return any
         }
+        ctx.listed.incrementAndGet()
         var any = false; var direct = 0
         val parentRel = "$rel/"
         val listed = try {

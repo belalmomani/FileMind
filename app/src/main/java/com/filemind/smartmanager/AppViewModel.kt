@@ -103,9 +103,28 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** What the scan is doing right now, shown next to the "Rescan" button. */
     val scanStatus = MutableStateFlow("")
+    /** e.g. "آخر فحص: 4.2 ث · 412000 ملف · مجلدات قُرئت 85 من 9100": lets you (and me) judge the speed with real numbers. */
+    val scanSummary = MutableStateFlow("")
     private var deepNext = false
     /** True while the saved index in the database equals [files]; when false the next scan rewrites the whole table instead of only the differences. */
     private var indexInDb = true
+
+    /** Rows to write and paths to remove so that the saved index becomes [all] (first = changed or new, second = removed). */
+    private fun computeDiff(previous: List<FileEntry>, all: List<FileEntry>): Pair<List<IndexedFile>, List<String>> {
+        val prevMap = HashMap<String, FileEntry>(previous.size * 2)
+        for (p in previous) prevMap[p.path] = p
+        val seen = HashSet<String>(all.size * 2)
+        val changed = ArrayList<IndexedFile>()
+        for (e in all) {
+            seen += e.path
+            val p = prevMap[e.path]
+            if (p == null || p.size != e.size || p.modifiedMs != e.modifiedMs || p.exifDateMs != e.exifDateMs || p.parent != e.parent)
+                changed += IndexedFile(e.path, e.name, e.size, e.modifiedMs, e.exifDateMs, e.parent)
+        }
+        val removed = ArrayList<String>()
+        for (p in previous) if (p.path !in seen) removed += p.path
+        return changed to removed
+    }
 
     /** A full walk of every folder (ignores the folder-time cache). Needed only for files edited in place, which keep their old size otherwise. */
     fun deepRescan(): Job { deepNext = true; return rescan() }
@@ -115,6 +134,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         scanStatus.value = "جارٍ قراءة قاعدة الوسائط…"
         recordStorage()
         val deep = deepNext; deepNext = false
+        val t0 = System.currentTimeMillis()
+        var fsStats = ""
         val previous = files.value
         val app = getApplication<Application>()
         var lastShown = 0
@@ -132,33 +153,29 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 runCatching {
                     FsScanner.scan(previous = previous, cacheFile = java.io.File(app.filesDir, "fs_dirs.cache"), forceFull = deep,
                         onProgress = { n -> if (n - lastShown >= 3000) { lastShown = n; scanStatus.value = "جارٍ مسح المجلدات… $n ملف" } })
-                }.getOrNull()?.let { acc += it.files; empty = it.emptyDirs }
+                }.getOrNull()?.let {
+                    acc += it.files; empty = it.emptyDirs
+                    fsStats = " · مجلدات قُرئت ${it.listedDirs} من ${it.listedDirs + it.reusedDirs}" + if (deep) " (فحص عميق)" else ""
+                }
             }
             scanStatus.value = "جارٍ الترتيب…"
             Triple(dedupeAcrossSources(acc), fail, empty)
         }
-        files.value = all; failedFolders.value = failed; emptyDirs.value = empties.toSet()
+        // A re-scan that found nothing new used to replace the whole list anyway, which re-ran every Home computation (folder tree, WhatsApp, suggestions...).
+        val diff = if (previous.isEmpty()) null else withContext(Dispatchers.Default) { computeDiff(previous, all) }
+        val unchanged = diff != null && diff.first.isEmpty() && diff.second.isEmpty()
+        if (!unchanged) files.value = all
+        failedFolders.value = failed; emptyDirs.value = empties.toSet()
         if (failed.isNotEmpty()) indexInDb = false
         scanning.value = false; scanStatus.value = ""
+        scanSummary.value = "آخر فحص: " + "%.1f".format(java.util.Locale.US, (System.currentTimeMillis() - t0) / 1000.0) + " ث · ${all.size} ملف" + fsStats
         if (failed.isEmpty()) withContext(Dispatchers.IO) {
             runCatching {
                 if (previous.isEmpty() || !indexInDb) {
                     db.index().replaceAllChunks(all.asSequence().map { IndexedFile(it.path, it.name, it.size, it.modifiedMs, it.exifDateMs, it.parent) }.chunked(2000))
-                } else {
+                } else if (diff != null && (diff.first.isNotEmpty() || diff.second.isNotEmpty())) {
                     // Only the differences: on a normal re-scan that is a few hundred rows instead of 400,000.
-                    val prevMap = HashMap<String, FileEntry>(previous.size * 2)
-                    for (p in previous) prevMap[p.path] = p
-                    val seen = HashSet<String>(all.size * 2)
-                    val changed = ArrayList<IndexedFile>()
-                    for (e in all) {
-                        seen += e.path
-                        val p = prevMap[e.path]
-                        if (p == null || p.size != e.size || p.modifiedMs != e.modifiedMs || p.exifDateMs != e.exifDateMs || p.parent != e.parent)
-                            changed += IndexedFile(e.path, e.name, e.size, e.modifiedMs, e.exifDateMs, e.parent)
-                    }
-                    val removed = ArrayList<String>()
-                    for (p in previous) if (p.path !in seen) removed += p.path
-                    if (changed.isNotEmpty() || removed.isNotEmpty()) db.index().applyDiff(removed, changed)
+                    db.index().applyDiff(diff.second, diff.first)
                 }
                 settings.setIndexTime(System.currentTimeMillis())
                 indexInDb = true

@@ -55,6 +55,7 @@ fun HomeScreen(vm: AppViewModel, openCategory: (Category) -> Unit, openQuery: (S
     val files by vm.files.collectAsState()
     val scanning by vm.scanning.collectAsState()
     val scanStatus by vm.scanStatus.collectAsState()
+    val scanSummary by vm.scanSummary.collectAsState()
     val failed by vm.failedFolders.collectAsState()
     val roots by vm.roots.collectAsState()
     val pending by vm.pendingOps.collectAsState()
@@ -210,6 +211,7 @@ fun HomeScreen(vm: AppViewModel, openCategory: (Category) -> Unit, openQuery: (S
         }
         Text("${files.size} ملف · ${fmtSize(totalSize)} · ${roots.size} مجلد مضاف" + if (failed.isNotEmpty()) " · تعذر فحص ${failed.size} مجلد" else "", style = MaterialTheme.typography.bodySmall)
         indexTime?.let { Text("الفهرس المحلي (نسخة مخبأة قد تكون قديمة) محدّث: ${fmtDate(it)}" + if (scanning) " — " + scanStatus.ifEmpty { "جارٍ التحديث…" } else "", style = MaterialTheme.typography.bodySmall) }
+        if (!scanning && scanSummary.isNotEmpty()) Text(scanSummary, style = MaterialTheme.typography.labelSmall)
         if (failed.isNotEmpty()) Text("المجلدات التي تعذر فحصها غير محسوبة (لا تُعتبر فارغة).", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         if (android.os.Build.VERSION.SDK_INT >= 30 && !allFiles) Card { Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("المستندات وAPK والمضغوطات والملفات المخفية لا تظهر", style = MaterialTheme.typography.titleSmall)

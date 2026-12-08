@@ -47,6 +47,18 @@ class FsScannerIncrementalTest {
         } finally { root.deleteRecursively(); cache.delete() }
     }
 
+    @Test fun statsShowThatOnlyChangedFoldersAreRead() {
+        val root = tree(); val cache = File.createTempFile("fscache", ".txt")
+        try {
+            val first = FsScanner.scan(root, emptyList(), cache)
+            assertEquals(0, first.reusedDirs); assertTrue(first.listedDirs >= 5)
+            File(root, "c/d/extra.txt").writeText("e"); bump(File(root, "c/d"))
+            val second = FsScanner.scan(root, first.files, cache)
+            assertEquals("only c/d is read again", 1, second.listedDirs)
+            assertEquals(first.listedDirs - 1, second.reusedDirs)
+        } finally { root.deleteRecursively(); cache.delete() }
+    }
+
     @Test fun cacheIsIgnoredWithoutAMatchingIndex() {
         val root = tree(); val cache = File.createTempFile("fscache", ".txt")
         try {
