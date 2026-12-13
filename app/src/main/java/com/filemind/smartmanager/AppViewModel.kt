@@ -26,6 +26,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.collectLatest
 
 /** A file the user asked to open, waiting for (or past) the "open with" choice. */
 class OpenRequest(val path: String, val name: String, val isImage: Boolean, val isVideo: Boolean = false)
@@ -1070,6 +1071,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     val reviewMonths = settings.reviewMonths.stateIn(viewModelScope, SharingStarted.Eagerly, 6)
+
+    /** Home numbers, computed in the background once per change of the index and kept here, so returning to Home never recomputes them. */
+    val homeStats = MutableStateFlow<HomeStats?>(null)
+    val homeExtras = MutableStateFlow<HomeExtras?>(null)
+
+    init {
+        viewModelScope.launch {
+            kotlinx.coroutines.flow.combine(files, reviewMonths) { f, m -> f to m }.collectLatest { (f, m) ->
+                kotlinx.coroutines.delay(250)   // several index updates in a row (cache load, first scan) are merged into one computation
+                val now = System.currentTimeMillis()
+                homeStats.value = withContext(Dispatchers.Default) { HomeStatsCalc.basic(f, now, m) }
+                homeExtras.value = withContext(Dispatchers.Default) { HomeStatsCalc.extras(f, emptyDirs.value, now) }
+            }
+        }
+    }
 
     // ---- Compare two sources / detect missing files (read-only) ----
     val compareResult = MutableStateFlow<CompareUi?>(null)

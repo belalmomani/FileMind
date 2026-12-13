@@ -133,19 +133,14 @@ fun HomeScreen(vm: AppViewModel, openCategory: (Category) -> Unit, openQuery: (S
     }
     LaunchedEffect(Unit) { vm.rescanIfStale() }
 
-    val counts = remember(files, reviewMonths) { Category.entries.associateWith { c ->
-        if (c == Category.STALE) files.count { it.modifiedMs != null && now - it.modifiedMs > reviewMonths * 30L * DAY_MS } else files.count { c.test(it, now) }
-    } }
-    val totalSize = remember(files) { files.sumOf { it.size } }
+    // Numbers come from the ViewModel (computed once, in the background); until they are ready the tiles show "…" and the screen is already usable.
+    val stats by vm.homeStats.collectAsState()
+    val extras by vm.homeExtras.collectAsState()
+    val counts = stats?.counts ?: emptyMap()
+    val totalSize = stats?.totalSize ?: 0L
     val showThumbs by vm.settings.showThumbs.collectAsState(initial = true)
     // Cover of each tile = the newest NON-hidden image/video that belongs to that same category (no image => plain colour tile).
-    val covers = remember(files, reviewMonths) {
-        val media = files.filter { (it.type == FileType.IMAGE || it.type == FileType.VIDEO) && !it.isHidden }
-        Category.entries.associateWith { c ->
-            media.filter { if (c == Category.STALE) it.modifiedMs != null && now - it.modifiedMs > reviewMonths * 30L * DAY_MS else c.test(it, now) }
-                .maxByOrNull { it.exifDateMs ?: it.modifiedMs ?: 0L }
-        }
-    }
+    val covers = stats?.covers ?: emptyMap()
 
     // One scrollable grid: header (search, status, buttons) spans the full width, then the category tiles. Nothing is hidden on small screens.
     val drawerItems = listOf(
@@ -236,7 +231,7 @@ fun HomeScreen(vm: AppViewModel, openCategory: (Category) -> Unit, openQuery: (S
                 dismissButton = { TextButton({ confirmRecent = null }) { Text("إلغاء") } },
             )
         }
-        val recentFiles by produceState(emptyList<FileEntry>(), files) { value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { SmartSuggestions.recent(files, 10) } }
+        val recentFiles = stats?.recent ?: emptyList()
         if (recentFiles.isNotEmpty()) {
             Text("آخر الملفات", style = MaterialTheme.typography.titleMedium)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -247,7 +242,7 @@ fun HomeScreen(vm: AppViewModel, openCategory: (Category) -> Unit, openQuery: (S
                 }
             }
         }
-        val smart by produceState(SmartSuggestions.Result(emptyList(), 0L), files, reviewMonths) { value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { SmartSuggestions.build(files, System.currentTimeMillis(), reviewMonths) } }
+        val smart = stats?.smart ?: SmartSuggestions.Result(emptyList(), 0L)
         if (smart.items.isNotEmpty()) Card { Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("💡 اقتراحات ذكية للتنظيف", style = MaterialTheme.typography.titleSmall)
             Text("يمكنك تحرير حتى ${fmtSize(smart.freeableBytes)} بعد المراجعة — لا يُحذف شيء دون تأكيدك.", style = MaterialTheme.typography.bodySmall)
@@ -259,7 +254,7 @@ fun HomeScreen(vm: AppViewModel, openCategory: (Category) -> Unit, openQuery: (S
             }
         } }
         val emptyTree = remember { FolderTree.build(emptyList()) }
-        val folderTree by produceState(emptyTree, files) { value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { FolderTree.build(files) } }
+        val folderTree = extras?.tree ?: emptyTree
         val forecast by vm.storageForecast.collectAsState()
         forecast?.let { f ->
             val tops = folderTree.children.values.sortedByDescending { it.totalSize }.take(4)
@@ -276,9 +271,7 @@ fun HomeScreen(vm: AppViewModel, openCategory: (Category) -> Unit, openQuery: (S
                 if (tops.isNotEmpty()) Text("من أكل مساحتي؟ " + tops.joinToString(" · ") { "${it.name} (${fmtSize(it.totalSize)})" }, style = MaterialTheme.typography.bodySmall)
             } }
         }
-        val whatsApp by produceState<WhatsAppCleaner.Result?>(null, files) {
-            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { WhatsAppCleaner.analyze(files, System.currentTimeMillis(), 6) }
-        }
+        val whatsApp = extras?.whatsApp
         whatsApp?.takeIf { it.bytes > 0 }?.let { w ->
             Card(Modifier.fillMaxWidth().clickable { openWhatsApp() }) { Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("💬 واتساب يستهلك ${fmtSize(w.bytes)}", style = MaterialTheme.typography.titleSmall)
@@ -312,7 +305,7 @@ fun HomeScreen(vm: AppViewModel, openCategory: (Category) -> Unit, openQuery: (S
                     }
                     Column(Modifier.padding(12.dp)) {
                         Text(if (c == Category.STALE) "تحتاج مراجعة — منذ $reviewMonths أشهر" else c.titleAr, color = Color.White, style = MaterialTheme.typography.titleSmall, maxLines = 2)
-                        Text("${counts[c]}", color = Color.White, style = MaterialTheme.typography.headlineSmall)
+                        Text("${counts[c] ?: "…"}", color = Color.White, style = MaterialTheme.typography.headlineSmall)
                     }
                 }
             }

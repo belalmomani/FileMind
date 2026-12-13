@@ -169,6 +169,7 @@ class TransferHttpServer(private val roots: () -> List<File>, val pin: String) {
 async function send(f,rel){const r=await fetch('/put?k=$kq&p=$pq&name='+encodeURIComponent(f.name)+'&rel='+encodeURIComponent(rel),{method:'PUT',body:f});return await r.text();}
 async function up(){const st=document.getElementById('st');const fs=document.getElementById('f').files;let i=0;for(const f of fs){i++;st.textContent='رفع '+i+'/'+fs.length+' : '+f.name+'…';st.textContent=await send(f,'');}location.reload();}
 async function upDir(){const st=document.getElementById('st');const fs=document.getElementById('fd').files;let i=0;for(const f of fs){i++;const p=(f.webkitRelativePath||f.name).split('/');p.pop();st.textContent='رفع مجلد '+i+'/'+fs.length+'…';await send(f,p.join('/'));}st.textContent='تم رفع '+fs.length+' ملف';location.reload();}
+if(!('webkitdirectory' in document.createElement('input'))){const d=document.getElementById('fd');d.disabled=true;document.getElementById('st').textContent='هذا المتصفح لا يدعم رفع المجلدات؛ استخدم Chrome أو Edge على الكمبيوتر (الهواتف لا تدعمه).';}
 </script>"""
         page(out, 200, "OK", dir.name,
             "<p><a href=\"$up\">⬆ أعلى</a> &nbsp; <a href=\"/zip?k=${enc(k)}&p=${enc(dir.path)}\">⬇ تنزيل هذا المجلد كاملاً (ZIP)</a></p><h2>${esc(dir.path)}</h2>" +

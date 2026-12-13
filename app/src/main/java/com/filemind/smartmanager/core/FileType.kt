@@ -12,10 +12,9 @@ enum class FileType(val argb: Long, val extensions: Set<String>) {
     UNKNOWN(0xFF9A9A94, emptySet());
 
     companion object {
-        fun fromExtension(ext: String?): FileType {
-            val e = ext?.lowercase().orEmpty()
-            return entries.firstOrNull { e in it.extensions } ?: UNKNOWN
-        }
+        private val BY_EXTENSION: Map<String, FileType> by lazy { entries.flatMap { t -> t.extensions.map { it to t } }.toMap() }
+
+        fun fromExtension(ext: String?): FileType = BY_EXTENSION[ext?.lowercase().orEmpty()] ?: UNKNOWN
         const val HIDDEN_ARGB = 0xFF9A93A8
     }
 }
@@ -29,8 +28,13 @@ data class FileEntry(
     val accessible: Boolean = true,
     val parent: String = "",      // folder label (document id / relative path)
 ) {
-    val extension: String? get() = name.substringAfterLast('.', "").lowercase().ifEmpty { null }
+    // Computed once per file and remembered (not part of equals/copy). Every screen asks for the type of every file, often 10+ times:
+    // re-parsing the name each time cost whole seconds on 400k files.
+    private var extCache: String? = null
+    private var extDone = false
+    private var typeCache: FileType? = null
+    val extension: String? get() { if (!extDone) { extCache = name.substringAfterLast('.', "").lowercase().ifEmpty { null }; extDone = true }; return extCache }
     val baseName: String get() = if (extension == null) name else name.substringBeforeLast('.')
-    val type: FileType get() = FileType.fromExtension(extension)
+    val type: FileType get() = typeCache ?: FileType.fromExtension(extension).also { typeCache = it }
     val isHidden: Boolean get() = name.startsWith(".")
 }
